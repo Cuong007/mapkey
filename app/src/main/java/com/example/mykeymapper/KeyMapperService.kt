@@ -132,8 +132,9 @@ class KeyMapperService : AccessibilityService() {
             text = item.label; setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 13f
             background = createCircleDrawable(Color.parseColor("#88FF0000"), false)
         }
+        val buttonSize = (item.sizeDp * resources.displayMetrics.density).toInt()
         val params = WindowManager.LayoutParams(
-            120, 120, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            buttonSize, buttonSize, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = item.x; y = item.y }
 
@@ -158,6 +159,7 @@ class KeyMapperService : AccessibilityService() {
             }
         }
         windowManager.addView(button, params)
+        button.alpha = item.opacity
         overlayViews[item.keyCode] = button
         overlayParams[item.keyCode] = params
     }
@@ -167,7 +169,13 @@ class KeyMapperService : AccessibilityService() {
         val hidden = KeyMappingRepository.isHidden(this)
         overlayViews.forEach { (keyCode, button) ->
             val params = overlayParams[keyCode] ?: return@forEach
-            button.alpha = if (hidden) 0f else 1f
+            val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == keyCode }
+            button.alpha = if (hidden) 0f else (item?.opacity ?: 0.85f)
+            if (item != null) {
+                val size = (item.sizeDp * resources.displayMetrics.density).toInt()
+                params.width = size
+                params.height = size
+            }
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 (if (locked) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
             button.background = createCircleDrawable(Color.parseColor("#88FF0000"), locked)
