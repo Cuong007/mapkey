@@ -148,8 +148,7 @@ object KeyMappingRepository {
         return switchProfile(context, clean)
     }
 
-    fun switchProfile(context: Context, name: String): Boolean {
-        syncActiveProfile(context)
+    private fun loadProfileDirect(context: Context, name: String): Boolean {
         val profiles = ensureProfiles(context)
         val target = (0 until profiles.length()).mapNotNull { profiles.optJSONObject(it) }
             .firstOrNull { it.optString("name") == name } ?: return false
@@ -159,8 +158,12 @@ object KeyMappingRepository {
             .putBoolean(KEY_LOCKED, target.optBoolean("locked", false))
             .putBoolean(KEY_HIDDEN, target.optBoolean("hidden", false))
             .putString(KEY_ACTIVE_PROFILE, name).apply()
-        syncActiveProfile(context)
         return true
+    }
+
+    fun switchProfile(context: Context, name: String): Boolean {
+        syncActiveProfile(context)
+        return loadProfileDirect(context, name)
     }
 
     fun renameProfile(context: Context, oldName: String, newName: String): Boolean {
@@ -188,7 +191,7 @@ object KeyMappingRepository {
         prefs(context).edit().putString(KEY_PROFILES, profiles.toString()).apply()
         if (wasActive) {
             val next = profiles.optJSONObject(0)?.optString("name") ?: DEFAULT_PROFILE
-            return switchProfile(context, next)
+            return loadProfileDirect(context, next)
         }
         return true
     }
@@ -235,7 +238,7 @@ object KeyMappingRepository {
         val chosen = (0 until validated.length()).mapNotNull { validated.optJSONObject(it) }
             .firstOrNull { it.optString("name") == active }?.optString("name")
             ?: validated.optJSONObject(0)!!.optString("name")
-        check(switchProfile(context, chosen)) { "Không thể nạp Profile." }
+        check(loadProfileDirect(context, chosen)) { "Không thể nạp Profile." }
         return chosen
     }
 
