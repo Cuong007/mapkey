@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -41,3 +41,11 @@ jobs:
           name: Mapkey_v1.0-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mapkey-build-${{ github.run_number }}
+          name: Mapkey_v1.0 APK (build ${{ github.run_number }})
+          prerelease: true
+          files: app/build/outputs/apk/debug/*.apk
