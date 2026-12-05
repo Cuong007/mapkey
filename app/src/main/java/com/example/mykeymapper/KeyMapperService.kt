@@ -129,10 +129,10 @@ class KeyMapperService : AccessibilityService() {
 
     private fun createMarkerView(item: KeyMapItem) {
         val button = TextView(this).apply {
-            text = item.label; setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 13f
-            background = createCircleDrawable(Color.parseColor("#88FF0000"), false)
+            text = item.label; setTextColor(item.textColor); gravity = Gravity.CENTER; textSize = 13f
+            background = createCircleDrawable(item.backgroundColor, item.opacity, false)
         }
-        val buttonSize = (item.sizeDp * resources.displayMetrics.density).toInt()
+        val buttonSize = item.sizeDp.coerceIn(1, 70)
         val params = WindowManager.LayoutParams(
             buttonSize, buttonSize, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
@@ -159,7 +159,8 @@ class KeyMapperService : AccessibilityService() {
             }
         }
         windowManager.addView(button, params)
-        button.alpha = item.opacity
+        button.alpha = 1f
+        button.tag = item.keyCode
         overlayViews[item.keyCode] = button
         overlayParams[item.keyCode] = params
     }
@@ -170,15 +171,16 @@ class KeyMapperService : AccessibilityService() {
         overlayViews.forEach { (keyCode, button) ->
             val params = overlayParams[keyCode] ?: return@forEach
             val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == keyCode }
-            button.alpha = if (hidden) 0f else (item?.opacity ?: 0.85f)
+            button.alpha = if (hidden) 0f else 1f
             if (item != null) {
-                val size = (item.sizeDp * resources.displayMetrics.density).toInt()
+                button.setTextColor(item.textColor)
+                val size = item.sizeDp.coerceIn(1, 70)
                 params.width = size
                 params.height = size
             }
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 (if (locked) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
-            button.background = createCircleDrawable(Color.parseColor("#88FF0000"), locked)
+            button.background = createCircleDrawable(item?.backgroundColor ?: Color.RED, item?.opacity ?: 0.85f, locked)
             windowManager.updateViewLayout(button, params)
         }
     }
@@ -196,10 +198,11 @@ class KeyMapperService : AccessibilityService() {
         val y = location[1] + button.height / 2f
         val locked = KeyMappingRepository.isLocked(this)
         if (!KeyMappingRepository.isHidden(this)) {
-            button.background = createCircleDrawable(Color.parseColor("#CC00E676"), locked)
+            val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == (button.tag as? Int) }
+            button.background = createCircleDrawable(item?.activeColor ?: Color.GREEN, item?.opacity ?: 0.85f, locked)
             Handler(Looper.getMainLooper()).postDelayed({
                 if (!KeyMappingRepository.isHidden(this)) {
-                    button.background = createCircleDrawable(Color.parseColor("#88FF0000"), locked)
+                    button.background = createCircleDrawable(item?.backgroundColor ?: Color.RED, item?.opacity ?: 0.85f, locked)
                 }
             }, 150)
         }
@@ -209,9 +212,11 @@ class KeyMapperService : AccessibilityService() {
         dispatchGesture(gesture, null, null)
     }
 
-    private fun createCircleDrawable(color: Int, locked: Boolean) = GradientDrawable().apply {
+    private fun createCircleDrawable(color: Int, opacity: Float, locked: Boolean) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(color); setStroke(4, if (locked) Color.YELLOW else Color.WHITE)
+        val alpha = (opacity.coerceIn(0.1f, 1f) * 255).toInt()
+        setColor(Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)))
+        setStroke(1, if (locked) Color.YELLOW else Color.WHITE)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
