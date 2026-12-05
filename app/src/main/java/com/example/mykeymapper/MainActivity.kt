@@ -17,9 +17,35 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 
 class MainActivity : AppCompatActivity() {
     private lateinit var listContainer: LinearLayout
+    private var pendingExportJson: String? = null
+    private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) try {
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(pendingExportJson ?: "") }
+                ?: error("Không thể mở file để ghi.")
+            Toast.makeText(this, "Đã xuất file sao lưu thành công.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) { Toast.makeText(this, "Xuất file thất bại: ${e.message}", Toast.LENGTH_LONG).show() }
+        pendingExportJson = null
+    }
+    private val importDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            val json = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: error("Không thể đọc file.")
+            AlertDialog.Builder(this).setTitle("Khôi phục Profile")
+                .setMessage("Nhập file này sẽ thay thế toàn bộ danh sách Profile hiện có. Bạn nên sao lưu trước. Tiếp tục?")
+                .setNegativeButton("Hủy", null).setPositiveButton("Khôi phục") { _, _ ->
+                    try {
+                        val loaded = KeyMappingRepository.importBackup(this, json)
+                        notifyServiceToReload(); refreshKeyListUI()
+                        Toast.makeText(this, "Đã khôi phục Profile: $loaded", Toast.LENGTH_LONG).show()
+                        showProfileManager()
+                    } catch (e: Exception) { Toast.makeText(this, "File không hợp lệ: ${e.message}", Toast.LENGTH_LONG).show() }
+                }.show()
+        } catch (e: Exception) { Toast.makeText(this, "Không đọc được file: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +64,10 @@ class MainActivity : AppCompatActivity() {
             text = "2. Bật dịch vụ MyKeyMapper trong Trợ năng"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
+        val btnProfiles = Button(this).apply {
+            text = "QUẢN LÝ PROFILE: ${KeyMappingRepository.getActiveProfileName(this@MainActivity)}"
+            setOnClickListener { showProfileManager() }
+        }
         val btnAddKey = Button(this).apply {
             text = "+ THÊM PHÍM MỚI"
             setBackgroundColor(Color.parseColor("#2E7D32"))
@@ -50,10 +80,90 @@ class MainActivity : AppCompatActivity() {
         }
         listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mainLayout.addView(btnOverlay); mainLayout.addView(btnAccessibility)
-        mainLayout.addView(btnAddKey); mainLayout.addView(tvHeader); mainLayout.addView(listContainer)
+        mainLayout.addView(btnProfiles); mainLayout.addView(btnAddKey); mainLayout.addView(tvHeader); mainLayout.addView(listContainer)
         rootScroll.addView(mainLayout)
         setContentView(rootScroll)
         refreshKeyListUI()
+    }
+
+
+    private fun showProfileManager() {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 8) }
+        KeyMappingRepository.getProfiles(this).forEach { profile ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 8) }
+            row.addView(TextView(this).apply {
+                text = (if (profile.isActive) "✓ ĐANG DÙNG: " else "") + profile.name + " • ${profile.keyCount} phím"
+                textSize = 16f
+            })
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(Button(this@MainActivity).apply {
+                text = if (profile.isActive) "Đang dùng" else "Load"; isEnabled = !profile.isActive
+                setOnClickListener {
+                    if (KeyMappingRepository.switchProfile(this@MainActivity, profile.name)) {
+                        notifyServiceToReload(); refreshKeyListUI(); showProfileManager()
+                    }
+                }
+            })
+            actions.addView(Button(this@MainActivity).apply {
+                text = "Đổi tên"
+                setOnClickListener { promptProfileName("Đổi tên Profile", profile.name) { newName ->
+                    if (KeyMappingRepository.renameProfile(this@MainActivity, profile.name, newName)) showProfileManager()
+                    else Toast.makeText(this@MainActivity, "Tên không hợp lệ hoặc đã tồn tại.", Toast.LENGTH_SHORT).show()
+                } }
+            })
+            actions.addView(Button(this@MainActivity).apply {
+                text = "Xuất"
+                setOnClickListener {
+                    try {
+                        pendingExportJson = KeyMappingRepository.exportProfile(this@MainActivity, profile.name)
+                        exportDocument.launch("MyKeyMapper_Profile.json")
+                    } catch (e: Exception) { Toast.makeText(this@MainActivity, e.message, Toast.LENGTH_LONG).show() }
+                }
+            })
+            actions.addView(Button(this@MainActivity).apply {
+                text = "Xóa"
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity).setMessage("Xóa Profile '${profile.name}'?")
+                        .setNegativeButton("Hủy", null).setPositiveButton("Xóa") { _, _ ->
+                            if (KeyMappingRepository.deleteProfile(this@MainActivity, profile.name)) {
+                                notifyServiceToReload(); refreshKeyListUI(); showProfileManager()
+                            } else Toast.makeText(this@MainActivity, "Không thể xóa Profile cuối cùng.", Toast.LENGTH_SHORT).show()
+                        }.show()
+                }
+            })
+            row.addView(actions); layout.addView(row)
+        }
+        layout.addView(Button(this).apply {
+            text = "+ TẠO PROFILE MỚI"
+            setOnClickListener { promptProfileName("Tạo Profile mới", "") { name ->
+                if (KeyMappingRepository.createProfile(this@MainActivity, name)) {
+                    notifyServiceToReload(); refreshKeyListUI(); showProfileManager()
+                } else Toast.makeText(this@MainActivity, "Tên không hợp lệ hoặc đã tồn tại.", Toast.LENGTH_SHORT).show()
+            } }
+        })
+        layout.addView(Button(this).apply {
+            text = "SAO LƯU TẤT CẢ PROFILE"
+            setOnClickListener {
+                try {
+                    pendingExportJson = KeyMappingRepository.exportAllProfiles(this@MainActivity)
+                    exportDocument.launch("MyKeyMapper_AllProfiles.json")
+                } catch (e: Exception) { Toast.makeText(this@MainActivity, e.message, Toast.LENGTH_LONG).show() }
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "NHẬP / KHÔI PHỤC PROFILE TỪ FILE"
+            setOnClickListener { importDocument.launch(arrayOf("application/json", "text/json", "application/octet-stream")) }
+        })
+        AlertDialog.Builder(this).setTitle("Quản lý Profile")
+            .setView(ScrollView(this).apply { addView(layout) }).setNegativeButton("Đóng", null).show()
+    }
+
+    private fun promptProfileName(title: String, initial: String, onSave: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(initial); hint = "Tên Profile"; inputType = InputType.TYPE_CLASS_TEXT; setSelection(text.length)
+        }
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setNegativeButton("Hủy", null).setPositiveButton("Lưu") { _, _ -> onSave(input.text.toString()) }.show()
     }
 
     private fun showCaptureKeyDialog() {
