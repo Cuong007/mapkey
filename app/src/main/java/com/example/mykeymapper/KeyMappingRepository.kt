@@ -1,6 +1,7 @@
 package com.example.mykeymapper
 
 import android.content.Context
+import android.graphics.Color
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -10,8 +11,11 @@ data class KeyMapItem(
     val label: String,
     var x: Int = 300,
     var y: Int = 500,
-    var sizeDp: Int = 72,
-    var opacity: Float = 0.85f
+    var sizeDp: Int = 48,
+    var opacity: Float = 0.85f,
+    var backgroundColor: Int = Color.RED,
+    var textColor: Int = Color.WHITE,
+    var activeColor: Int = Color.GREEN
 )
 
 object KeyMappingRepository {
@@ -48,8 +52,11 @@ object KeyMappingRepository {
                     label = obj.getString("label"),
                     x = obj.optInt("x", 300),
                     y = obj.optInt("y", 500),
-                    sizeDp = obj.optInt("sizeDp", 72).coerceIn(40, 120),
-                    opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.1f, 1f)
+                    sizeDp = obj.optInt("sizeDp", 48).coerceIn(1, 70),
+                    opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.1f, 1f),
+                    backgroundColor = obj.optInt("backgroundColor", Color.RED),
+                    textColor = obj.optInt("textColor", Color.WHITE),
+                    activeColor = obj.optInt("activeColor", Color.GREEN)
                 )
             }
         } catch (_: JSONException) {
@@ -67,6 +74,9 @@ object KeyMappingRepository {
                 put("y", item.y)
                 put("sizeDp", item.sizeDp)
                 put("opacity", item.opacity.toDouble())
+                put("backgroundColor", item.backgroundColor)
+                put("textColor", item.textColor)
+                put("activeColor", item.activeColor)
             })
         }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -86,11 +96,14 @@ object KeyMappingRepository {
         saveMappings(context, list)
     }
 
-    fun updateAppearance(context: Context, keyCode: Int, sizeDp: Int, opacity: Float) {
+    fun updateAppearance(context: Context, keyCode: Int, sizeDp: Int, opacity: Float, backgroundColor: Int, textColor: Int, activeColor: Int) {
         val list = getMappings(context)
         list.find { it.keyCode == keyCode }?.let {
-            it.sizeDp = sizeDp.coerceIn(40, 120)
+            it.sizeDp = sizeDp.coerceIn(1, 70)
             it.opacity = opacity.coerceIn(0.1f, 1f)
+            it.backgroundColor = backgroundColor
+            it.textColor = textColor
+            it.activeColor = activeColor
             saveMappings(context, list)
         }
     }
