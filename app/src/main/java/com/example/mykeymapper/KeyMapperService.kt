@@ -282,12 +282,20 @@ class KeyMapperService : AccessibilityService() {
     }
 
     private fun flashButton(button: TextView, item: KeyMapItem?) {
+        flashMarker(button, item)
+    }
+
+    private fun flashMacroStep(marker: TextView, item: KeyMapItem) {
+        flashMarker(marker, item)
+    }
+
+    private fun flashMarker(marker: TextView, item: KeyMapItem?) {
         val locked = KeyMappingRepository.isLocked(this)
         if (!KeyMappingRepository.isHidden(this)) {
-            button.background = createCircleDrawable(item?.activeColor ?: Color.GREEN, item?.opacity ?: 0.85f, locked)
+            marker.background = createCircleDrawable(item?.activeColor ?: Color.GREEN, item?.opacity ?: 0.85f, locked)
             macroHandler.postDelayed({
-                if (!KeyMappingRepository.isHidden(this)) {
-                    button.background = createCircleDrawable(item?.backgroundColor ?: Color.RED, item?.opacity ?: 0.85f, locked)
+                if (!KeyMappingRepository.isHidden(this) && marker.isAttachedToWindow) {
+                    marker.background = createCircleDrawable(item?.backgroundColor ?: Color.RED, item?.opacity ?: 0.85f, locked)
                 }
             }, 150)
         }
@@ -320,6 +328,8 @@ class KeyMapperService : AccessibilityService() {
             val step = item.macroSteps[index]
             macroHandler.postDelayed({
                 if (runId != macroRunId) return@postDelayed
+                // Flash the matching sequence marker when this step executes.
+                macroStepViews[item.keyCode]?.getOrNull(index)?.let { flashMacroStep(it, item) }
                 val tapOffset = (item.sizeDp.coerceIn(1, 70) / 2f)
                 dispatchTap(step.x + tapOffset, step.y + tapOffset) {
                     if (runId == macroRunId) runStep(index + 1)
