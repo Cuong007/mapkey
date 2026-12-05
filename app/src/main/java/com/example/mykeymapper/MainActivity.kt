@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -76,6 +77,32 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun showAppearanceDialog(item: KeyMapItem) {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 8) }
+        val sizeLabel = TextView(this)
+        val sizeSeek = SeekBar(this).apply { max = 80; progress = item.sizeDp - 40 }
+        val opacityLabel = TextView(this)
+        val opacitySeek = SeekBar(this).apply { max = 90; progress = (item.opacity * 100).toInt().coerceIn(10, 100) - 10 }
+        fun updateLabels() {
+            sizeLabel.text = "Kích thước nút: ${sizeSeek.progress + 40} dp"
+            opacityLabel.text = "Độ trong suốt: ${opacitySeek.progress + 10}%"
+        }
+        val listener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = updateLabels()
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        }
+        sizeSeek.setOnSeekBarChangeListener(listener); opacitySeek.setOnSeekBarChangeListener(listener)
+        updateLabels()
+        content.addView(sizeLabel); content.addView(sizeSeek); content.addView(opacityLabel); content.addView(opacitySeek)
+        AlertDialog.Builder(this).setTitle("Tùy chỉnh nút ${item.label}").setView(content)
+            .setNegativeButton("Hủy", null)
+            .setPositiveButton("Lưu") { _, _ ->
+                KeyMappingRepository.updateAppearance(this, item.keyCode, sizeSeek.progress + 40, (opacitySeek.progress + 10) / 100f)
+                notifyServiceToReload(); refreshKeyListUI()
+            }.show()
+    }
+
     private fun refreshKeyListUI() {
         listContainer.removeAllViews()
         val mappings = KeyMappingRepository.getMappings(this)
@@ -93,9 +120,13 @@ class MainActivity : AppCompatActivity() {
             }
             val keyName = KeyEvent.keyCodeToString(item.keyCode).removePrefix("KEYCODE_")
             row.addView(TextView(this).apply {
-                text = "Phím: $keyName  (X:${item.x}, Y:${item.y})"
+                text = "Phím: $keyName  (X:${item.x}, Y:${item.y})\nCỡ: ${item.sizeDp}dp • Mờ: ${(item.opacity * 100).toInt()}%"
                 textSize = 15f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "Tùy chỉnh"
+                setOnClickListener { showAppearanceDialog(item) }
             })
             row.addView(Button(this).apply {
                 text = "Xóa"; setBackgroundColor(Color.parseColor("#C62828")); setTextColor(Color.WHITE)
