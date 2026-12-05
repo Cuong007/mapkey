@@ -83,6 +83,7 @@ class MainActivity : AppCompatActivity() {
         // Always start from the latest persisted data: overlay dragging writes positions
         // directly to SharedPreferences while the activity's list item may be stale.
         val latestItem = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == item.keyCode } ?: item
+        // Keep each step's saved coordinates; editing the delay must not recreate its point.
         val steps = latestItem.macroSteps.toMutableList()
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
         content.addView(TextView(this).apply {
