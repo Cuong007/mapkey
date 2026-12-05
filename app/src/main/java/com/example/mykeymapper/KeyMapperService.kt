@@ -29,6 +29,7 @@ class KeyMapperService : AccessibilityService() {
     private lateinit var windowManager: WindowManager
     private val overlayViews = mutableMapOf<Int, TextView>()
     private val overlayParams = mutableMapOf<Int, WindowManager.LayoutParams>()
+    private val macroStepViews = mutableMapOf<Int, MutableList<TextView>>()
     private var controlBarView: LinearLayout? = null
     private lateinit var btnLock: TextView
     private lateinit var btnToggleVisibility: TextView
@@ -134,6 +135,8 @@ class KeyMapperService : AccessibilityService() {
             try { windowManager.removeView(view) } catch (_: Exception) {}
         }
         overlayViews.clear(); overlayParams.clear()
+        macroStepViews.values.flatten().forEach { view -> try { windowManager.removeView(view) } catch (_: Exception) {} }
+        macroStepViews.clear()
     }
 
     private fun createMarkerView(item: KeyMapItem) {
@@ -170,19 +173,67 @@ class KeyMapperService : AccessibilityService() {
         windowManager.addView(button, params)
         button.alpha = 1f
         button.tag = item.keyCode
+        if (item.macroSteps.isNotEmpty()) button.visibility = android.view.View.GONE
         overlayViews[item.keyCode] = button
         overlayParams[item.keyCode] = params
+        if (item.macroSteps.isNotEmpty()) createMacroStepMarkers(item)
+    }
+
+    private fun createMacroStepMarkers(item: KeyMapItem) {
+        val views = mutableListOf<TextView>()
+        item.macroSteps.forEachIndexed { index, step ->
+            val marker = TextView(this).apply {
+                text = "${item.label}${index + 1}"
+                setTextColor(item.textColor)
+                gravity = Gravity.CENTER
+                textSize = 12f
+                background = createCircleDrawable(item.backgroundColor, item.opacity, false)
+            }
+            val size = item.sizeDp.coerceIn(1, 70)
+            val params = WindowManager.LayoutParams(
+                size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START; x = step.x; y = step.y }
+            var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
+            marker.setOnTouchListener { _, event ->
+                if (KeyMappingRepository.isLocked(this)) return@setOnTouchListener false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = params.x; startY = params.y
+                        touchX = event.rawX; touchY = event.rawY
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = (startX + event.rawX - touchX).toInt().coerceAtLeast(0)
+                        params.y = (startY + event.rawY - touchY).toInt().coerceAtLeast(0)
+                        windowManager.updateViewLayout(marker, params)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        KeyMappingRepository.updateMacroStepPosition(this, item.keyCode, index, params.x, params.y)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+            windowManager.addView(marker, params)
+            views.add(marker)
+        }
+        macroStepViews[item.keyCode] = views
     }
 
     private fun applyLockAndVisibilityState() {
         val locked = KeyMappingRepository.isLocked(this)
         val hidden = KeyMappingRepository.isHidden(this)
+        val mappings = KeyMappingRepository.getMappings(this)
         overlayViews.forEach { (keyCode, button) ->
             val params = overlayParams[keyCode] ?: return@forEach
-            val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == keyCode }
+            val item = mappings.firstOrNull { it.keyCode == keyCode }
             button.alpha = if (hidden) 0f else 1f
             if (item != null) {
                 button.setTextColor(item.textColor)
+                button.visibility = if (item.macroSteps.isNotEmpty()) android.view.View.GONE else android.view.View.VISIBLE
                 val size = item.sizeDp.coerceIn(1, 70)
                 params.width = size
                 params.height = size
@@ -191,6 +242,20 @@ class KeyMapperService : AccessibilityService() {
                 (if (locked) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
             button.background = createCircleDrawable(item?.backgroundColor ?: Color.RED, item?.opacity ?: 0.85f, locked)
             windowManager.updateViewLayout(button, params)
+        }
+        macroStepViews.forEach { (keyCode, views) ->
+            val item = mappings.firstOrNull { it.keyCode == keyCode }
+            views.forEach { marker ->
+                marker.alpha = if (hidden) 0f else 1f
+                if (item != null) {
+                    marker.setTextColor(item.textColor)
+                    marker.background = createCircleDrawable(item.backgroundColor, item.opacity, locked)
+                }
+                val params = marker.layoutParams as WindowManager.LayoutParams
+                params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    (if (locked) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
+                windowManager.updateViewLayout(marker, params)
+            }
         }
     }
 
