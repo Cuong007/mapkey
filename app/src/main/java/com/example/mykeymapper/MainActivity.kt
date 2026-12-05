@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
         var activeColor = item.activeColor
         fun addColorOption(title: String, initial: Int, update: (Int) -> Unit) {
             val button = Button(this).apply {
-                text = "$title: ${colorName(initial)}"
+                text = "$title: Chọn màu"
                 setOnClickListener {
                     val names = arrayOf("Đỏ", "Xanh lá", "Xanh dương", "Vàng", "Tím", "Trắng", "Đen", "Cam")
                     val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA, Color.WHITE, Color.BLACK, 0xFFFF9800.toInt())
