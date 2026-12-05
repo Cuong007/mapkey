@@ -9,7 +9,9 @@ data class KeyMapItem(
     val keyCode: Int,
     val label: String,
     var x: Int = 300,
-    var y: Int = 500
+    var y: Int = 500,
+    var sizeDp: Int = 72,
+    var opacity: Float = 0.85f
 )
 
 object KeyMappingRepository {
@@ -45,7 +47,9 @@ object KeyMappingRepository {
                     keyCode = obj.getInt("keyCode"),
                     label = obj.getString("label"),
                     x = obj.optInt("x", 300),
-                    y = obj.optInt("y", 500)
+                    y = obj.optInt("y", 500),
+                    sizeDp = obj.optInt("sizeDp", 72).coerceIn(40, 120),
+                    opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.1f, 1f)
                 )
             }
         } catch (_: JSONException) {
@@ -61,6 +65,8 @@ object KeyMappingRepository {
                 put("label", item.label)
                 put("x", item.x)
                 put("y", item.y)
+                put("sizeDp", item.sizeDp)
+                put("opacity", item.opacity.toDouble())
             })
         }
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -78,6 +84,15 @@ object KeyMappingRepository {
         val list = getMappings(context)
         list.removeAll { it.keyCode == keyCode }
         saveMappings(context, list)
+    }
+
+    fun updateAppearance(context: Context, keyCode: Int, sizeDp: Int, opacity: Float) {
+        val list = getMappings(context)
+        list.find { it.keyCode == keyCode }?.let {
+            it.sizeDp = sizeDp.coerceIn(40, 120)
+            it.opacity = opacity.coerceIn(0.1f, 1f)
+            saveMappings(context, list)
+        }
     }
 
     fun updatePosition(context: Context, keyCode: Int, x: Int, y: Int) {
