@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 
 class MainActivity : AppCompatActivity() {
     private lateinit var listContainer: LinearLayout
+    private lateinit var profileButton: Button
     private var pendingExportJson: String? = null
     private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) try {
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
             text = "\nDanh sách phím đang hoạt động:"
             textSize = 16f; setPadding(0, 24, 0, 16)
         }
+        profileButton = btnProfiles
         listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mainLayout.addView(btnOverlay); mainLayout.addView(btnAccessibility)
         mainLayout.addView(btnProfiles); mainLayout.addView(btnAddKey); mainLayout.addView(tvHeader); mainLayout.addView(listContainer)
@@ -344,6 +346,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshKeyListUI() {
+        if (::profileButton.isInitialized) profileButton.text = "QUẢN LÝ PROFILE: ${KeyMappingRepository.getActiveProfileName(this)}"
         listContainer.removeAllViews()
         val mappings = KeyMappingRepository.getMappings(this)
         if (mappings.isEmpty()) {
