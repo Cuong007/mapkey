@@ -118,6 +118,17 @@ object KeyMappingRepository {
         }
     }
 
+    fun updateMacroStepPosition(context: Context, keyCode: Int, stepIndex: Int, x: Int, y: Int) {
+        val list = getMappings(context)
+        list.find { it.keyCode == keyCode }?.let { item ->
+            if (stepIndex in item.macroSteps.indices) {
+                val old = item.macroSteps[stepIndex]
+                item.macroSteps[stepIndex] = old.copy(x = x.coerceAtLeast(0), y = y.coerceAtLeast(0))
+                saveMappings(context, list)
+            }
+        }
+    }
+
     fun updateAppearance(context: Context, keyCode: Int, sizeDp: Int, opacity: Float, backgroundColor: Int, textColor: Int, activeColor: Int) {
         val list = getMappings(context)
         list.find { it.keyCode == keyCode }?.let {
