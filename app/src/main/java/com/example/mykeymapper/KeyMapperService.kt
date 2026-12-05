@@ -33,6 +33,7 @@ class KeyMapperService : AccessibilityService() {
     private var controlBarView: LinearLayout? = null
     private lateinit var btnLock: TextView
     private lateinit var btnToggleVisibility: TextView
+    private var btnClose: TextView? = null
     private var receiverRegistered = false
     private val macroHandler = Handler(Looper.getMainLooper())
     private var macroRunId = 0
@@ -40,7 +41,10 @@ class KeyMapperService : AccessibilityService() {
     private var btnStopMacro: TextView? = null
 
     private val reloadReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) = reloadAllMarkers()
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (controlBarView == null) createControlBar()
+            reloadAllMarkers()
+        }
     }
 
     override fun onServiceConnected() {
@@ -92,12 +96,18 @@ class KeyMapperService : AccessibilityService() {
                 applyLockAndVisibilityState()
             }
         }
+        btnClose = TextView(this).apply {
+            text = "×"; textSize = 24f; setTextColor(Color.WHITE)
+            setPadding(12, 0, 12, 0)
+            contentDescription = "Đóng thanh công cụ và các điểm nổi"
+            setOnClickListener { closeFloatingOverlays() }
+        }
         btnStopMacro = TextView(this).apply {
             text = "■ Dừng"; textSize = 14f; setTextColor(Color.WHITE)
             setPadding(12, 4, 12, 4); visibility = android.view.View.GONE
             setOnClickListener { cancelMacro() }
         }
-        bar.addView(dragHandle); bar.addView(btnLock); bar.addView(btnToggleVisibility); bar.addView(btnStopMacro)
+        bar.addView(dragHandle); bar.addView(btnLock); bar.addView(btnToggleVisibility); bar.addView(btnStopMacro); btnClose?.let { bar.addView(it) }
         val barParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -122,6 +132,14 @@ class KeyMapperService : AccessibilityService() {
         }
         windowManager.addView(bar, barParams)
         controlBarView = bar
+    }
+
+    // Chỉ đóng giao diện nổi; AccessibilityService vẫn được giữ kết nối.
+    private fun closeFloatingOverlays() {
+        cancelMacro()
+        clearAllMarkers()
+        controlBarView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
+        controlBarView = null
     }
 
     private fun reloadAllMarkers() {
