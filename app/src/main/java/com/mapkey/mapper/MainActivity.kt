@@ -78,7 +78,7 @@ class MainActivity : Activity() {
     private fun field(hintText: String) = EditText(this).apply {
         hint = hintText
         textSize = 14f
-        singleLine = true
+        setSingleLine(true)
         setPadding(12, 8, 12, 8)
     }
 
