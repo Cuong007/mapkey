@@ -393,5 +393,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshKeyListUI()
+        // Mở lại giao diện nổi nếu trước đó người dùng đã nhấn Close.
+        notifyServiceToReload()
     }
 }
