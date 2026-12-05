@@ -320,7 +320,8 @@ class KeyMapperService : AccessibilityService() {
             val step = item.macroSteps[index]
             macroHandler.postDelayed({
                 if (runId != macroRunId) return@postDelayed
-                dispatchTap(step.x.toFloat(), step.y.toFloat()) {
+                val tapOffset = (item.sizeDp.coerceIn(1, 70) / 2f)
+                dispatchTap(step.x + tapOffset, step.y + tapOffset) {
                     if (runId == macroRunId) runStep(index + 1)
                 }
             }, step.delayMs)
