@@ -2,7 +2,6 @@ package com.mapkey.mapper
 
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -36,10 +35,10 @@ class MainActivity : Activity() {
         root.addView(button("1. Bật quyền Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        root.addView(button("2. Cấp quyền hiển thị nổi") {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else Toast.makeText(this, "Đã cấp quyền hiển thị nổi", Toast.LENGTH_SHORT).show()
+        root.addView(TextView(this).apply {
+            text = "Chế độ overlay và trình chỉnh sửa kéo-thả sẽ được bổ sung ở bản kế tiếp."
+            textSize = 12f
+            setPadding(0, 4, 0, 12)
         })
         root.addView(TextView(this).apply {
             text = "THÊM ÁNH XẠ PHÍM"
