@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">MyKeyMapper</string>
     <string name="accessibility_desc">Dịch vụ nhận phím cứng và chạm màn hình cho MyKeyMapper</string>
+    <string name="accessibility_description">Dịch vụ trợ năng nhận phím và thao tác chạm của Mapkey</string>
 </resources>
