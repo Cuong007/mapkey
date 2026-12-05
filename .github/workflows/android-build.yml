@@ -2,7 +2,7 @@ name: Mapkey_v1.0 Android CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix-uploaded-mykeymapper ]
     paths:
       - ".github/workflows/android-build.yml"
       - "app/**"
@@ -30,7 +30,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.2'
 
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
@@ -45,7 +45,7 @@ jobs:
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mapkey-build-${{ github.run_number }}
-          name: Mapkey_v1.0 APK (build ${{ github.run_number }})
+          tag_name: mykeymapper-fix-${{ github.run_number }}
+          name: MyKeyMapper fixed APK (build ${{ github.run_number }})
           prerelease: true
           files: app/build/outputs/apk/debug/*.apk
