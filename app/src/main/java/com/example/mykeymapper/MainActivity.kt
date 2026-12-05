@@ -80,10 +80,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMacroDialog(item: KeyMapItem) {
-        val steps = item.macroSteps.toMutableList()
+        // Always start from the latest persisted data: overlay dragging writes positions
+        // directly to SharedPreferences while the activity's list item may be stale.
+        val latestItem = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == item.keyCode } ?: item
+        val steps = latestItem.macroSteps.toMutableList()
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
         content.addView(TextView(this).apply {
-            text = "Thêm bước để tạo các điểm ${item.label}1, ${item.label}2... Sau khi lưu, kéo từng điểm đến vị trí muốn click. Thời gian chờ tính bằng mili giây."
+            text = "Thêm bước để tạo các điểm ${latestItem.label}1, ${item.label}2... Sau khi lưu, kéo từng điểm đến vị trí muốn click. Thời gian chờ tính bằng mili giây."
             textSize = 13f
         })
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -135,7 +138,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "Mỗi phím tối đa 20 bước", Toast.LENGTH_SHORT).show()
                 } else {
                     val next = if (steps.isEmpty()) {
-                        MacroStep(item.x, item.y, 0L)
+                        MacroStep(latestItem.x, latestItem.y, 0L)
                     } else {
                         val previous = steps.last()
                         MacroStep(previous.x + 10, previous.y + 10, 0L)
