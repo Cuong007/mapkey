@@ -80,11 +80,11 @@ class MainActivity : AppCompatActivity() {
     private fun showAppearanceDialog(item: KeyMapItem) {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 8) }
         val sizeLabel = TextView(this)
-        val sizeSeek = SeekBar(this).apply { max = 80; progress = item.sizeDp - 40 }
+        val sizeSeek = SeekBar(this).apply { max = 69; progress = item.sizeDp.coerceIn(1, 70) - 1 }
         val opacityLabel = TextView(this)
         val opacitySeek = SeekBar(this).apply { max = 90; progress = (item.opacity * 100).toInt().coerceIn(10, 100) - 10 }
         fun updateLabels() {
-            sizeLabel.text = "Kích thước nút: ${sizeSeek.progress + 40} dp"
+            sizeLabel.text = "Kích thước nút: ${sizeSeek.progress + 1} px"
             opacityLabel.text = "Độ trong suốt: ${opacitySeek.progress + 10}%"
         }
         val listener = object : SeekBar.OnSeekBarChangeListener {
@@ -95,10 +95,31 @@ class MainActivity : AppCompatActivity() {
         sizeSeek.setOnSeekBarChangeListener(listener); opacitySeek.setOnSeekBarChangeListener(listener)
         updateLabels()
         content.addView(sizeLabel); content.addView(sizeSeek); content.addView(opacityLabel); content.addView(opacitySeek)
+        var backgroundColor = item.backgroundColor
+        var textColor = item.textColor
+        var activeColor = item.activeColor
+        fun addColorOption(title: String, initial: Int, update: (Int) -> Unit) {
+            val button = Button(this).apply {
+                text = "$title: ${colorName(initial)}"
+                setOnClickListener {
+                    val names = arrayOf("Đỏ", "Xanh lá", "Xanh dương", "Vàng", "Tím", "Trắng", "Đen", "Cam")
+                    val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA, Color.WHITE, Color.BLACK, 0xFFFF9800.toInt())
+                    AlertDialog.Builder(this@MainActivity).setTitle(title)
+                        .setSingleChoiceItems(names, colors.indexOf(initial).coerceAtLeast(0)) { dialog, which ->
+                            update(colors[which]); text = "$title: ${names[which]}"; dialog.dismiss()
+                        }.setNegativeButton("Hủy", null).show()
+                }
+            }
+            content.addView(button)
+        }
+        addColorOption("Màu nền", backgroundColor) { backgroundColor = it }
+        addColorOption("Màu chữ", textColor) { textColor = it }
+        addColorOption("Màu khi kích hoạt", activeColor) { activeColor = it }
+
         AlertDialog.Builder(this).setTitle("Tùy chỉnh nút ${item.label}").setView(content)
             .setNegativeButton("Hủy", null)
             .setPositiveButton("Lưu") { _, _ ->
-                KeyMappingRepository.updateAppearance(this, item.keyCode, sizeSeek.progress + 40, (opacitySeek.progress + 10) / 100f)
+                KeyMappingRepository.updateAppearance(this, item.keyCode, sizeSeek.progress + 1, (opacitySeek.progress + 10) / 100f, backgroundColor, textColor, activeColor)
                 notifyServiceToReload(); refreshKeyListUI()
             }.show()
     }
@@ -120,7 +141,7 @@ class MainActivity : AppCompatActivity() {
             }
             val keyName = KeyEvent.keyCodeToString(item.keyCode).removePrefix("KEYCODE_")
             row.addView(TextView(this).apply {
-                text = "Phím: $keyName  (X:${item.x}, Y:${item.y})\nCỡ: ${item.sizeDp}dp • Mờ: ${(item.opacity * 100).toInt()}%"
+                text = "Phím: $keyName  (X:${item.x}, Y:${item.y})\nCỡ: ${item.sizeDp}px • Mờ nền: ${(item.opacity * 100).toInt()}%"
                 textSize = 15f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
