@@ -33,6 +33,10 @@ class KeyMapperService : AccessibilityService() {
     private lateinit var btnLock: TextView
     private lateinit var btnToggleVisibility: TextView
     private var receiverRegistered = false
+    private val macroHandler = Handler(Looper.getMainLooper())
+    private var macroRunId = 0
+    private var macroRunning = false
+    private var btnStopMacro: TextView? = null
 
     private val reloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) = reloadAllMarkers()
@@ -87,7 +91,12 @@ class KeyMapperService : AccessibilityService() {
                 applyLockAndVisibilityState()
             }
         }
-        bar.addView(dragHandle); bar.addView(btnLock); bar.addView(btnToggleVisibility)
+        btnStopMacro = TextView(this).apply {
+            text = "■ Dừng"; textSize = 14f; setTextColor(Color.WHITE)
+            setPadding(12, 4, 12, 4); visibility = android.view.View.GONE
+            setOnClickListener { cancelMacro() }
+        }
+        bar.addView(dragHandle); bar.addView(btnLock); bar.addView(btnToggleVisibility); bar.addView(btnStopMacro)
         val barParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -187,7 +196,13 @@ class KeyMapperService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val button = overlayViews[event.keyCode] ?: return false
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) triggerClickAtMarker(button)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val keyCode = button.tag as? Int ?: return true
+            val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == keyCode }
+            if (item != null) {
+                if (item.macroSteps.isNotEmpty()) runMacro(item) else triggerClickAtMarker(button)
+            }
+        }
         return true
     }
 
@@ -196,20 +211,64 @@ class KeyMapperService : AccessibilityService() {
         button.getLocationOnScreen(location)
         val x = location[0] + button.width / 2f
         val y = location[1] + button.height / 2f
+        val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == (button.tag as? Int) }
+        flashButton(button, item)
+        dispatchTap(x, y) {}
+    }
+
+    private fun flashButton(button: TextView, item: KeyMapItem?) {
         val locked = KeyMappingRepository.isLocked(this)
         if (!KeyMappingRepository.isHidden(this)) {
-            val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == (button.tag as? Int) }
             button.background = createCircleDrawable(item?.activeColor ?: Color.GREEN, item?.opacity ?: 0.85f, locked)
-            Handler(Looper.getMainLooper()).postDelayed({
+            macroHandler.postDelayed({
                 if (!KeyMappingRepository.isHidden(this)) {
                     button.background = createCircleDrawable(item?.backgroundColor ?: Color.RED, item?.opacity ?: 0.85f, locked)
                 }
             }, 150)
         }
+    }
+
+    private fun dispatchTap(x: Float, y: Float, onFinished: () -> Unit) {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50)).build()
-        dispatchGesture(gesture, null, null)
+        val callback = object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { onFinished() }
+            override fun onCancelled(gestureDescription: GestureDescription?) { onFinished() }
+        }
+        if (!dispatchGesture(gesture, callback, macroHandler)) onFinished()
+    }
+
+    private fun runMacro(item: KeyMapItem) {
+        if (macroRunning || item.macroSteps.isEmpty()) return
+        macroRunning = true
+        val runId = ++macroRunId
+        btnStopMacro?.visibility = android.view.View.VISIBLE
+        overlayViews[item.keyCode]?.let { flashButton(it, item) }
+        fun runStep(index: Int) {
+            if (runId != macroRunId) return
+            if (index >= item.macroSteps.size) {
+                macroRunning = false
+                btnStopMacro?.visibility = android.view.View.GONE
+                return
+            }
+            val step = item.macroSteps[index]
+            macroHandler.postDelayed({
+                if (runId != macroRunId) return@postDelayed
+                dispatchTap(step.x.toFloat(), step.y.toFloat()) {
+                    if (runId == macroRunId) runStep(index + 1)
+                }
+            }, step.delayMs)
+        }
+        runStep(0)
+    }
+
+    private fun cancelMacro() {
+        if (!macroRunning) return
+        macroRunId++
+        macroRunning = false
+        macroHandler.removeCallbacksAndMessages(null)
+        btnStopMacro?.visibility = android.view.View.GONE
     }
 
     private fun createCircleDrawable(color: Int, opacity: Float, locked: Boolean) = GradientDrawable().apply {
@@ -227,6 +286,7 @@ class KeyMapperService : AccessibilityService() {
             try { unregisterReceiver(reloadReceiver) } catch (_: Exception) {}
             receiverRegistered = false
         }
+        cancelMacro()
         clearAllMarkers()
         controlBarView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         controlBarView = null
