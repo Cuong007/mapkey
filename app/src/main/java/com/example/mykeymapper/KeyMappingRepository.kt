@@ -2,11 +2,12 @@ package com.example.mykeymapper
 
 import android.content.Context
 import android.graphics.Color
+import android.view.KeyEvent
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-data class MacroStep(val x: Int, val y: Int, val delayMs: Long = 0L)
+data class MacroStep(val x: Int, val y: Int, val delayMs: Long = 0L, val actionType: String = "CLICK", val keyCode: Int = 0, val modifierMask: Int = 0, val keyLabel: String = "")
 data class KeyMapItem(
     val keyCode: Int, val label: String, var x: Int = 300, var y: Int = 500,
     var sizeDp: Int = 48, var opacity: Float = 0.85f,
@@ -48,7 +49,7 @@ object KeyMappingRepository {
                 put("activeColor", item.activeColor)
                 put("macroSteps", JSONArray().apply {
                     item.macroSteps.forEach { step ->
-                        put(JSONObject().apply { put("x", step.x); put("y", step.y); put("delayMs", step.delayMs) })
+                        put(JSONObject().apply { put("x", step.x); put("y", step.y); put("delayMs", step.delayMs); put("actionType", step.actionType); put("keyCode", step.keyCode); put("modifierMask", step.modifierMask); put("keyLabel", step.keyLabel) })
                     }
                 })
             })
@@ -68,10 +69,10 @@ object KeyMappingRepository {
             val steps = MutableList(stepsJson.length()) { i ->
                 val step = stepsJson.getJSONObject(i)
                 MacroStep(step.optInt("x", 300).coerceAtLeast(0), step.optInt("y", 500).coerceAtLeast(0),
-                    step.optLong("delayMs", 0L).coerceIn(0L, 60000L))
+                    step.optLong("delayMs", 0L).coerceIn(0L, 60000L), step.optString("actionType", "CLICK").let { if (it in setOf("CLICK", "KEY", "COMBO")) it else "CLICK" }, step.optInt("keyCode", 0), step.optInt("modifierMask", 0), step.optString("keyLabel", ""))
             }
             result.add(KeyMapItem(
-                keyCode = code, label = obj.getString("label"), triggerKeyCode = obj.optInt("triggerKeyCode", code), modifierMask = obj.optInt("modifierMask", 0),
+                keyCode = if (code < 0 && obj.optInt("triggerKeyCode", 0) > 0) obj.optInt("triggerKeyCode") else code, label = if (code < 0 && obj.optInt("triggerKeyCode", 0) > 0) KeyEvent.keyCodeToString(obj.optInt("triggerKeyCode")).removePrefix("KEYCODE_") else obj.getString("label"), triggerKeyCode = if (code < 0 && obj.optInt("triggerKeyCode", 0) > 0) obj.optInt("triggerKeyCode") else code, modifierMask = 0,
                 x = obj.optInt("x", 300).coerceAtLeast(0), y = obj.optInt("y", 500).coerceAtLeast(0),
                 sizeDp = obj.optInt("sizeDp", 48).coerceIn(1, 70),
                 opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.1f, 1f),
@@ -255,7 +256,7 @@ object KeyMappingRepository {
         val list = getMappings(context)
         list.find { it.keyCode == keyCode }?.let {
             it.macroSteps = steps.take(20).map { s ->
-                MacroStep(s.x.coerceAtLeast(0), s.y.coerceAtLeast(0), s.delayMs.coerceIn(0L, 60000L))
+                MacroStep(s.x.coerceAtLeast(0), s.y.coerceAtLeast(0), s.delayMs.coerceIn(0L, 60000L), s.actionType, s.keyCode, s.modifierMask, s.keyLabel)
             }.toMutableList(); saveMappings(context, list)
         }
     }
