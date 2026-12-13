@@ -11,7 +11,8 @@ data class KeyMapItem(
     val keyCode: Int, val label: String, var x: Int = 300, var y: Int = 500,
     var sizeDp: Int = 48, var opacity: Float = 0.85f,
     var backgroundColor: Int = Color.RED, var textColor: Int = Color.WHITE,
-    var activeColor: Int = Color.GREEN, var macroSteps: MutableList<MacroStep> = mutableListOf(),\n    val triggerKeyCode: Int = keyCode, val modifierMask: Int = 0\n)
+    var activeColor: Int = Color.GREEN, var macroSteps: MutableList<MacroStep> = mutableListOf(),
+    val triggerKeyCode: Int = keyCode, val modifierMask: Int = 0\n)
 data class ProfileInfo(val name: String, val keyCount: Int, val isActive: Boolean)
 
 object KeyMappingRepository {
