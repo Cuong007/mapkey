@@ -11,8 +11,7 @@ data class KeyMapItem(
     val keyCode: Int, val label: String, var x: Int = 300, var y: Int = 500,
     var sizeDp: Int = 48, var opacity: Float = 0.85f,
     var backgroundColor: Int = Color.RED, var textColor: Int = Color.WHITE,
-    var activeColor: Int = Color.GREEN, var macroSteps: MutableList<MacroStep> = mutableListOf()
-)
+    var activeColor: Int = Color.GREEN, var macroSteps: MutableList<MacroStep> = mutableListOf(),\n    val triggerKeyCode: Int = keyCode, val modifierMask: Int = 0\n)
 data class ProfileInfo(val name: String, val keyCount: Int, val isActive: Boolean)
 
 object KeyMappingRepository {
@@ -40,7 +39,7 @@ object KeyMappingRepository {
     private fun mappingsToJson(list: List<KeyMapItem>): JSONArray = JSONArray().apply {
         list.forEach { item ->
             put(JSONObject().apply {
-                put("keyCode", item.keyCode); put("label", item.label)
+                put("keyCode", item.keyCode); put("label", item.label); put("triggerKeyCode", item.triggerKeyCode); put("modifierMask", item.modifierMask)
                 put("x", item.x); put("y", item.y); put("sizeDp", item.sizeDp)
                 put("opacity", item.opacity.toDouble())
                 put("backgroundColor", item.backgroundColor); put("textColor", item.textColor)
@@ -70,7 +69,7 @@ object KeyMappingRepository {
                     step.optLong("delayMs", 0L).coerceIn(0L, 60000L))
             }
             result.add(KeyMapItem(
-                keyCode = code, label = obj.getString("label"),
+                keyCode = code, label = obj.getString("label"), triggerKeyCode = obj.optInt("triggerKeyCode", code), modifierMask = obj.optInt("modifierMask", 0),
                 x = obj.optInt("x", 300).coerceAtLeast(0), y = obj.optInt("y", 500).coerceAtLeast(0),
                 sizeDp = obj.optInt("sizeDp", 48).coerceIn(1, 70),
                 opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.1f, 1f),
