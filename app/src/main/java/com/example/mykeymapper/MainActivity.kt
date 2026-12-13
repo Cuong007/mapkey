@@ -170,39 +170,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCaptureKeyDialog() {
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Ghi phím hoặc tổ hợp phím")
-            .setMessage("Nhấn phím chính hoặc tổ hợp, ví dụ giữ Ctrl rồi nhấn F1 (Fn do bàn phím xử lý).")
+            .setTitle("Ghi một phím kích hoạt")
+            .setMessage("Nhấn một phím đơn trên bàn phím Bluetooth. Các tổ hợp phím sẽ được thêm bên trong phần Chuỗi.")
             .setNegativeButton("Hủy", null).create()
         dialog.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN &&
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                 keyCode != KeyEvent.KEYCODE_BACK &&
                 keyCode != KeyEvent.KEYCODE_CTRL_LEFT && keyCode != KeyEvent.KEYCODE_CTRL_RIGHT &&
                 keyCode != KeyEvent.KEYCODE_SHIFT_LEFT && keyCode != KeyEvent.KEYCODE_SHIFT_RIGHT &&
                 keyCode != KeyEvent.KEYCODE_ALT_LEFT && keyCode != KeyEvent.KEYCODE_ALT_RIGHT &&
                 keyCode != KeyEvent.KEYCODE_META_LEFT && keyCode != KeyEvent.KEYCODE_META_RIGHT) {
-                var modifiers = 0
-                if (event.isCtrlPressed) modifiers = modifiers or KeyEvent.META_CTRL_ON
-                if (event.isAltPressed) modifiers = modifiers or KeyEvent.META_ALT_ON
-                if (event.isShiftPressed) modifiers = modifiers or KeyEvent.META_SHIFT_ON
-                if (event.isMetaPressed) modifiers = modifiers or KeyEvent.META_META_ON
-                val rawName = KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
-                val comboLabel = buildList {
-                    if (modifiers and KeyEvent.META_CTRL_ON != 0) add("Ctrl")
-                    if (modifiers and KeyEvent.META_ALT_ON != 0) add("Alt")
-                    if (modifiers and KeyEvent.META_SHIFT_ON != 0) add("Shift")
-                    if (modifiers and KeyEvent.META_META_ON != 0) add("Meta")
-                    add(rawName)
-                }.joinToString(" + ")
-                val identity = if (modifiers == 0) keyCode else -((modifiers shl 16) or (keyCode and 0xFFFF))
+                val label = KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
                 val count = KeyMappingRepository.getMappings(this).size
-                val defaultX = 250 + (count * 60) % 400
-                val defaultY = 450 + (count * 60) % 400
-                KeyMappingRepository.addOrUpdateKey(
-                    this, KeyMapItem(keyCode = identity, label = comboLabel.take(12), x = defaultX, y = defaultY,
-                        triggerKeyCode = keyCode, modifierMask = modifiers)
-                )
+                KeyMappingRepository.addOrUpdateKey(this, KeyMapItem(
+                    keyCode = keyCode, label = label.take(12),
+                    x = 250 + (count * 60) % 400, y = 450 + (count * 60) % 400
+                ))
                 notifyServiceToReload(); refreshKeyListUI()
-                Toast.makeText(this, "Đã thêm: $comboLabel", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã thêm phím kích hoạt: $label", Toast.LENGTH_SHORT).show()
                 dialog.dismiss(); true
             } else false
         }
