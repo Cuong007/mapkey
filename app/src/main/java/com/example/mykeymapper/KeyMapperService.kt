@@ -278,14 +278,16 @@ class KeyMapperService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val button = overlayViews[event.keyCode] ?: return false
+        val mappings = KeyMappingRepository.getMappings(this)
+        val item = mappings.firstOrNull { candidate ->
+            candidate.triggerKeyCode == event.keyCode &&
+                (event.metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_SHIFT_ON or KeyEvent.META_META_ON)) == candidate.modifierMask
+        } ?: return false
+        val button = overlayViews[item.keyCode] ?: return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            val keyCode = button.tag as? Int ?: return true
-            val item = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == keyCode }
-            if (item != null) {
-                if (item.macroSteps.isNotEmpty()) runMacro(item) else triggerClickAtMarker(button)
-            }
+            if (item.macroSteps.isNotEmpty()) runMacro(item) else triggerClickAtMarker(button)
         }
+        // Consume both DOWN and UP so the mapped shortcut is handled only once.
         return true
     }
 
