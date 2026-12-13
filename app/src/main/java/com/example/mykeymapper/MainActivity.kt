@@ -170,21 +170,39 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCaptureKeyDialog() {
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Đang chờ nhận phím...")
-            .setMessage("Hãy nhấn 1 phím bất kỳ trên bàn phím rời, tay cầm hoặc nút âm lượng điện thoại để gán.")
+            .setTitle("Ghi phím hoặc tổ hợp phím")
+            .setMessage("Nhấn phím chính hoặc tổ hợp, ví dụ giữ Ctrl rồi nhấn F1 (Fn do bàn phím xử lý).")
             .setNegativeButton("Hủy", null).create()
         dialog.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN && keyCode != KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                keyCode != KeyEvent.KEYCODE_BACK &&
+                keyCode != KeyEvent.KEYCODE_CTRL_LEFT && keyCode != KeyEvent.KEYCODE_CTRL_RIGHT &&
+                keyCode != KeyEvent.KEYCODE_SHIFT_LEFT && keyCode != KeyEvent.KEYCODE_SHIFT_RIGHT &&
+                keyCode != KeyEvent.KEYCODE_ALT_LEFT && keyCode != KeyEvent.KEYCODE_ALT_RIGHT &&
+                keyCode != KeyEvent.KEYCODE_META_LEFT && keyCode != KeyEvent.KEYCODE_META_RIGHT) {
+                var modifiers = 0
+                if (event.isCtrlPressed) modifiers = modifiers or KeyEvent.META_CTRL_ON
+                if (event.isAltPressed) modifiers = modifiers or KeyEvent.META_ALT_ON
+                if (event.isShiftPressed) modifiers = modifiers or KeyEvent.META_SHIFT_ON
+                if (event.isMetaPressed) modifiers = modifiers or KeyEvent.META_META_ON
                 val rawName = KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_")
-                val shortLabel = if (rawName.length > 4) rawName.take(4) else rawName
+                val comboLabel = buildList {
+                    if (modifiers and KeyEvent.META_CTRL_ON != 0) add("Ctrl")
+                    if (modifiers and KeyEvent.META_ALT_ON != 0) add("Alt")
+                    if (modifiers and KeyEvent.META_SHIFT_ON != 0) add("Shift")
+                    if (modifiers and KeyEvent.META_META_ON != 0) add("Meta")
+                    add(rawName)
+                }.joinToString(" + ")
+                val identity = if (modifiers == 0) keyCode else -((modifiers shl 16) or (keyCode and 0xFFFF))
                 val count = KeyMappingRepository.getMappings(this).size
                 val defaultX = 250 + (count * 60) % 400
                 val defaultY = 450 + (count * 60) % 400
                 KeyMappingRepository.addOrUpdateKey(
-                    this, KeyMapItem(keyCode = keyCode, label = shortLabel, x = defaultX, y = defaultY)
+                    this, KeyMapItem(keyCode = identity, label = comboLabel.take(12), x = defaultX, y = defaultY,
+                        triggerKeyCode = keyCode, modifierMask = modifiers)
                 )
                 notifyServiceToReload(); refreshKeyListUI()
-                Toast.makeText(this, "Đã thêm phím: $rawName", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã thêm: $comboLabel", Toast.LENGTH_SHORT).show()
                 dialog.dismiss(); true
             } else false
         }
@@ -363,7 +381,7 @@ class MainActivity : AppCompatActivity() {
             }
             val keyName = KeyEvent.keyCodeToString(item.keyCode).removePrefix("KEYCODE_")
             row.addView(TextView(this).apply {
-                text = "Phím: $keyName  (X:${item.x}, Y:${item.y})\nCỡ: ${item.sizeDp}px • Mờ nền: ${(item.opacity * 100).toInt()}%"
+                text = "Phím: ${item.label}  (X:${item.x}, Y:${item.y})\nCỡ: ${item.sizeDp}px • Mờ nền: ${(item.opacity * 100).toInt()}%"
                 textSize = 15f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
