@@ -280,8 +280,7 @@ class KeyMapperService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val mappings = KeyMappingRepository.getMappings(this)
         val item = mappings.firstOrNull { candidate ->
-            candidate.triggerKeyCode == event.keyCode &&
-                (event.metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_SHIFT_ON or KeyEvent.META_META_ON)) == candidate.modifierMask
+            candidate.keyCode == event.keyCode
         } ?: return false
         val button = overlayViews[item.keyCode] ?: return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -350,8 +349,14 @@ class KeyMapperService : AccessibilityService() {
                 if (runId != macroRunId) return@postDelayed
                 // Flash the matching sequence marker when this step executes.
                 macroStepViews[item.keyCode]?.getOrNull(index)?.let { flashMacroStep(it, item) }
-                val tapOffset = (item.sizeDp.coerceIn(1, 70) / 2f)
-                dispatchTap(step.x + tapOffset, step.y + tapOffset) {
+                if (step.actionType == "CLICK") {
+                    val tapOffset = (item.sizeDp.coerceIn(1, 70) / 2f)
+                    dispatchTap(step.x + tapOffset, step.y + tapOffset) {
+                        if (runId == macroRunId) runStep(index + 1)
+                    }
+                } else {
+                    // Android's public AccessibilityService API cannot inject arbitrary key events
+                    // into another app. Keep the sequence progressing without pretending the key was sent.
                     if (runId == macroRunId) runStep(index + 1)
                 }
             }, step.delayMs)
