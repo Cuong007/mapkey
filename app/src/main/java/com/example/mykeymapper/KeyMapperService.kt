@@ -355,8 +355,8 @@ class KeyMapperService : AccessibilityService() {
                         if (runId == macroRunId) runStep(index + 1)
                     }
                 } else {
-                    // Android's public AccessibilityService API cannot inject arbitrary key events
-                    // into another app. Keep the sequence progressing without pretending the key was sent.
+                    // Experimental IME bridge: sends the recorded key through the active editor connection.
+                    MyKeyInputMethod.sendKeyStroke(step.keyCode, step.modifierMask)
                     if (runId == macroRunId) runStep(index + 1)
                 }
             }, step.delayMs)
