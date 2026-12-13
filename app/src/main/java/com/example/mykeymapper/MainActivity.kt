@@ -69,6 +69,16 @@ class MainActivity : AppCompatActivity() {
             text = "QUẢN LÝ PROFILE: ${KeyMappingRepository.getActiveProfileName(this@MainActivity)}"
             setOnClickListener { showProfileManager() }
         }
+        val btnInputMethod = Button(this).apply {
+            text = "3. Cài đặt bàn phím thử nghiệm MyKeyMapper"
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Không mở được cài đặt bàn phím.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         val btnAddKey = Button(this).apply {
             text = "+ THÊM PHÍM MỚI"
             setBackgroundColor(Color.parseColor("#2E7D32"))
@@ -82,6 +92,13 @@ class MainActivity : AppCompatActivity() {
         profileButton = btnProfiles
         listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mainLayout.addView(btnOverlay); mainLayout.addView(btnAccessibility)
+        mainLayout.addView(btnInputMethod)
+        mainLayout.addView(TextView(this).apply {
+            text = "Thử nghiệm: bật và chọn MyKeyMapper trong danh sách bàn phím. Gửi phím qua IME chỉ hoạt động khi Android đang có kết nối nhập liệu phù hợp; không bảo đảm gửi phím toàn hệ thống."
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 4, 0, 12)
+        })
         mainLayout.addView(btnProfiles); mainLayout.addView(btnAddKey); mainLayout.addView(tvHeader); mainLayout.addView(listContainer)
         rootScroll.addView(mainLayout)
         setContentView(rootScroll)
