@@ -195,110 +195,151 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMacroDialog(item: KeyMapItem) {
-        // Always start from the latest persisted data: overlay dragging writes positions
-        // directly to SharedPreferences while the activity's list item may be stale.
         val latestItem = KeyMappingRepository.getMappings(this).firstOrNull { it.keyCode == item.keyCode } ?: item
-        // Keep each step's saved coordinates; editing the delay must not recreate its point.
         val steps = latestItem.macroSteps.toMutableList()
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
         content.addView(TextView(this).apply {
-            text = "Thêm bước để tạo các điểm ${latestItem.label}1, ${item.label}2... Sau khi lưu, kéo từng điểm đến vị trí muốn click. Thời gian chờ tính bằng mili giây."
+            text = "Mỗi bước chọn Click, Phím đơn hoặc Tổ hợp phím. Kéo các điểm trên màn hình để đặt vị trí click. Mỗi bước có thời gian chờ riêng (ms)."
             textSize = 13f
         })
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(rows)
-        fun persistPreview() {
-            KeyMappingRepository.updateMacro(this, item.keyCode, steps)
-            notifyServiceToReload()
+        val rowFields = mutableListOf<Triple<EditText, android.widget.Spinner, Button>>()
+        val actionValues = listOf("CLICK", "KEY", "COMBO")
+        val actionLabels = listOf("Click", "Phím đơn", "Tổ hợp phím")
+
+        fun captureActionKey(index: Int, combo: Boolean) {
+            val capture = AlertDialog.Builder(this)
+                .setTitle(if (combo) "Ghi tổ hợp phím" else "Ghi phím đơn")
+                .setMessage(if (combo) "Giữ Ctrl/Alt/Shift/Meta rồi nhấn phím chính, ví dụ Ctrl + F1." else "Nhấn phím muốn thêm vào chuỗi.")
+                .setNegativeButton("Hủy", null).create()
+            capture.setOnKeyListener { _, code, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                    code != KeyEvent.KEYCODE_BACK &&
+                    code != KeyEvent.KEYCODE_CTRL_LEFT && code != KeyEvent.KEYCODE_CTRL_RIGHT &&
+                    code != KeyEvent.KEYCODE_SHIFT_LEFT && code != KeyEvent.KEYCODE_SHIFT_RIGHT &&
+                    code != KeyEvent.KEYCODE_ALT_LEFT && code != KeyEvent.KEYCODE_ALT_RIGHT &&
+                    code != KeyEvent.KEYCODE_META_LEFT && code != KeyEvent.KEYCODE_META_RIGHT) {
+                    var modifiers = 0
+                    if (event.isCtrlPressed) modifiers = modifiers or KeyEvent.META_CTRL_ON
+                    if (event.isAltPressed) modifiers = modifiers or KeyEvent.META_ALT_ON
+                    if (event.isShiftPressed) modifiers = modifiers or KeyEvent.META_SHIFT_ON
+                    if (event.isMetaPressed) modifiers = modifiers or KeyEvent.META_META_ON
+                    val keyName = KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
+                    val label = buildList {
+                        if (modifiers and KeyEvent.META_CTRL_ON != 0) add("Ctrl")
+                        if (modifiers and KeyEvent.META_ALT_ON != 0) add("Alt")
+                        if (modifiers and KeyEvent.META_SHIFT_ON != 0) add("Shift")
+                        if (modifiers and KeyEvent.META_META_ON != 0) add("Meta")
+                        add(keyName)
+                    }.joinToString(" + ")
+                    steps[index] = steps[index].copy(actionType = if (combo || modifiers != 0) "COMBO" else "KEY",
+                        keyCode = code, modifierMask = modifiers, keyLabel = label)
+                    if (index < rowFields.size) rowFields[index].third.text = label
+                    capture.dismiss()
+                    true
+                } else false
+            }
+            capture.show()
         }
-        fun delayField(value: String): EditText = EditText(this).apply {
-            setText(value)
-            hint = "Chờ (ms)"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isFocusable = true
-            isFocusableInTouchMode = true
-            showSoftInputOnFocus = true
-            textSize = 16f
-            setSingleLine(true)
-            minWidth = 180
-        }
+
         fun renderRows() {
             rows.removeAllViews()
+            rowFields.clear()
             steps.forEachIndexed { index, step ->
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                row.addView(TextView(this).apply {
-                    text = "${item.label}${index + 1}  "
-                    textSize = 16f
-                    setTextColor(Color.BLACK)
-                })
-                val delay = delayField(step.delayMs.toString())
-                delay.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                row.addView(delay)
-                row.tag = delay
-                row.addView(Button(this).apply {
-                    text = "Xóa"
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 8, 0, 8)
+                }
+                val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                top.addView(TextView(this).apply { text = "Bước ${index + 1}"; textSize = 15f })
+                val typeSpinner = android.widget.Spinner(this)
+                typeSpinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, actionLabels)
+                typeSpinner.setSelection(actionValues.indexOf(step.actionType).coerceAtLeast(0))
+                top.addView(typeSpinner, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(top)
+
+                val actionButton = Button(this).apply {
+                    text = if (step.keyLabel.isNotBlank()) step.keyLabel else "Chọn phím / tổ hợp"
                     setOnClickListener {
-                        steps.removeAt(index)
-                        persistPreview()
-                        renderRows()
+                        val combo = typeSpinner.selectedItemPosition == 2
+                        captureActionKey(index, combo)
+                    }
+                }
+                if (step.actionType == "CLICK") actionButton.visibility = android.view.View.GONE
+                row.addView(actionButton)
+
+                val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val delay = EditText(this).apply {
+                    setText(step.delayMs.toString()); hint = "Chờ (ms)"
+                    inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(true); textSize = 15f
+                }
+                bottom.addView(delay, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                bottom.addView(Button(this).apply {
+                    text = "Xóa"
+                    setOnClickListener { steps.removeAt(index); renderRows() }
+                })
+                row.addView(bottom)
+                typeSpinner.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                        val selected = actionValues[position]
+                        steps[index] = steps[index].copy(actionType = selected)
+                        actionButton.visibility = if (selected == "CLICK") android.view.View.GONE else android.view.View.VISIBLE
+                        if (selected == "CLICK") {
+                            steps[index] = steps[index].copy(keyCode = 0, modifierMask = 0, keyLabel = "")
+                        }
                     }
                 })
                 rows.addView(row)
+                rowFields.add(Triple(delay, typeSpinner, actionButton))
             }
         }
-        renderRows()
+
         content.addView(Button(this).apply {
             text = "+ THÊM BƯỚC"
             setOnClickListener {
                 if (steps.size >= 20) {
                     Toast.makeText(this@MainActivity, "Mỗi phím tối đa 20 bước", Toast.LENGTH_SHORT).show()
                 } else {
-                    val next = if (steps.isEmpty()) {
-                        MacroStep(latestItem.x, latestItem.y, 0L)
-                    } else {
-                        val previous = steps.last()
-                        MacroStep(previous.x + 10, previous.y + 10, 0L)
-                    }
-                    steps.add(next)
-                    persistPreview()
+                    val previous = steps.lastOrNull()
+                    steps.add(MacroStep(previous?.x?.plus(10) ?: latestItem.x, previous?.y?.plus(10) ?: latestItem.y))
                     renderRows()
                 }
             }
         })
-        val scroll = ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this).setTitle("Chuỗi click - phím ${item.label}")
-            .setView(scroll).setNegativeButton("Hủy", null)
-            .setNeutralButton("Xóa chuỗi", null).setPositiveButton("Lưu", null).create()
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        renderRows()
+        val dialog = AlertDialog.Builder(this).setTitle("Chuỗi hành động - phím ${item.label}")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Hủy", null).setNeutralButton("Xóa chuỗi", null)
+            .setPositiveButton("Lưu", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val updated = mutableListOf<MacroStep>()
-                for (i in 0 until rows.childCount) {
-                    val row = rows.getChildAt(i)
-                    val delay = (row.tag as? EditText)?.text?.toString()?.toLongOrNull()
+                rowFields.forEachIndexed { index, fields ->
+                    val delay = fields.first.text.toString().toLongOrNull()
                     if (delay == null || delay !in 0L..60000L) {
-                        Toast.makeText(this, "Thời gian chờ ở bước ${i + 1} không hợp lệ (0–60000 ms)", Toast.LENGTH_LONG).show()
-                        (row.tag as? EditText)?.requestFocus()
+                        Toast.makeText(this, "Thời gian chờ bước ${index + 1} không hợp lệ (0–60000 ms)", Toast.LENGTH_LONG).show()
+                        fields.first.requestFocus()
                         return@setOnClickListener
                     }
-                    val position = steps[i]
-                    updated.add(MacroStep(position.x, position.y, delay))
+                    val original = steps[index]
+                    val type = actionValues[fields.second.selectedItemPosition]
+                    if (type != "CLICK" && original.keyCode == 0) {
+                        Toast.makeText(this, "Hãy chọn phím cho bước ${index + 1}", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    updated.add(original.copy(delayMs = delay, actionType = type))
                 }
                 KeyMappingRepository.updateMacro(this, item.keyCode, updated)
-                notifyServiceToReload()
-                refreshKeyListUI()
-                dialog.dismiss()
+                notifyServiceToReload(); refreshKeyListUI(); dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                steps.clear()
                 KeyMappingRepository.updateMacro(this, item.keyCode, emptyList())
-                notifyServiceToReload()
-                refreshKeyListUI()
-                dialog.dismiss()
+                notifyServiceToReload(); refreshKeyListUI(); dialog.dismiss()
             }
         }
         dialog.show()
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     private fun showAppearanceDialog(item: KeyMapItem) {
