@@ -350,8 +350,22 @@ class KeyMapperService : AccessibilityService() {
                 // Flash the matching sequence marker when this step executes.
                 macroStepViews[item.keyCode]?.getOrNull(index)?.let { flashMacroStep(it, item) }
                 if (step.actionType == "CLICK") {
-                    val tapOffset = (item.sizeDp.coerceIn(1, 70) / 2f)
-                    dispatchTap(step.x + tapOffset, step.y + tapOffset) {
+                    // Use the marker's real on-screen position. This keeps taps aligned
+                    // when the IME is visible and Android adjusts the app's window/insets.
+                    val marker = macroStepViews[item.keyCode]?.getOrNull(index)
+                    val tapX: Float
+                    val tapY: Float
+                    if (marker != null && marker.isAttachedToWindow) {
+                        val location = IntArray(2)
+                        marker.getLocationOnScreen(location)
+                        tapX = location[0] + marker.width / 2f
+                        tapY = location[1] + marker.height / 2f
+                    } else {
+                        val tapOffset = item.sizeDp.coerceIn(1, 70) / 2f
+                        tapX = step.x + tapOffset
+                        tapY = step.y + tapOffset
+                    }
+                    dispatchTap(tapX, tapY) {
                         if (runId == macroRunId) runStep(index + 1)
                     }
                 } else {
