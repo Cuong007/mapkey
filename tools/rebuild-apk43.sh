@@ -47,6 +47,8 @@ tree = ET.parse(manifest)
 app = tree.getroot()
 app.set("package", new)
 android = "{http://schemas.android.com/apk/res/android}"
+app.set(android + "versionCode", "300")
+app.set(android + "versionName", "3.0")
 for parent in app.iter():
     for attr in ("name", "backupAgent", "appComponentFactory"):
         key = android + attr
