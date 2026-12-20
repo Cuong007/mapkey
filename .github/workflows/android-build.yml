@@ -2,7 +2,7 @@ name: Mapkey_v1.0 Android CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, source-from-fix-43-archive ]
     paths:
       - ".github/workflows/android-build.yml"
       - "app/**"
