@@ -11,7 +11,7 @@ DECODED="$WORK_DIR/decoded"
 mkdir -p "$WORK_DIR" "$OUT_DIR"
 rm -rf "$DECODED"
 
-echo "[1/6] Verify source APK"
+echo "[1/6] Verify source APK (APK 43 SHA-256 pinned)"
 ACTUAL_SHA="$(sha256sum "$APK_PATH" | awk '{print $1}')"
 EXPECTED_SHA="895f54f06d903a44fd23c5ad5b3b086398100040bb2aeda0dfc16c8c20cc3c05"
 if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
