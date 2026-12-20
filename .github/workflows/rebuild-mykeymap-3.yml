@@ -57,7 +57,9 @@ jobs:
       - name: Verify independent package
         run: |
           apksigner verify --verbose output/mykeymap_3.0.apk
-          aapt dump badging output/mykeymap_3.0.apk | head -n 5
+          BADGING="$(aapt dump badging output/mykeymap_3.0.apk)"
+          echo "$BADGING" | grep -F "package: name='com.cuong007.mykeymap3' versionCode='300' versionName='3.0'"
+          echo "$BADGING" | grep -F "application-label:'mykeymap_3.0'"
 
       - name: Upload APK and decoded project
         uses: actions/upload-artifact@v4
