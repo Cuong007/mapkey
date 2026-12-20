@@ -1,0 +1,65 @@
+name: Rebuild MyKeyMap 3.0 from APK 43
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - mykeymap-3.0-from-apk43
+    paths:
+      - ".github/workflows/rebuild-mykeymap-3.yml"
+      - "tools/rebuild-apk43.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download APK 43 and Apktool
+        run: |
+          mkdir -p input tools
+          curl -fL "https://github.com/Cuong007/mapkey/releases/download/mykeymapper-fix-43/app-debug.apk" -o input/app-debug-43.apk
+          curl -fL "https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar" -o tools/apktool.jar
+          test "$(sha256sum input/app-debug-43.apk | cut -d' ' -f1)" = "895f54f06d903a44fd23c5ad5b3b086398100040bb2aeda0dfc16c8c20cc3c05"
+
+      - name: Decode, isolate package, rebuild and sign
+        env:
+          APK_PATH: input/app-debug-43.apk
+          APKTOOL_JAR: tools/apktool.jar
+          OUT_DIR: output
+        run: |
+          chmod +x tools/rebuild-apk43.sh
+          tools/rebuild-apk43.sh
+
+      - name: Verify independent package
+        run: |
+          apksigner verify --verbose output/mykeymap_3.0.apk
+          aapt dump badging output/mykeymap_3.0.apk | head -n 5
+
+      - name: Upload APK and decoded project
+        uses: actions/upload-artifact@v4
+        with:
+          name: mykeymap-3.0-apk43
+          path: |
+            output/mykeymap_3.0.apk
+            output/decoded-project.zip
+          if-no-files-found: error
+          retention-days: 30
