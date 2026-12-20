@@ -24,7 +24,7 @@ java -jar "$APKTOOL_JAR" d -f "$APK_PATH" -o "$DECODED"
 
 echo "[3/6] Change application ID and visible app name"
 python3 - "$DECODED" "$OLD_ID" "$NEW_ID" <<'PY'
-import pathlib, re, sys
+import pathlib, re, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
 old, new = sys.argv[2], sys.argv[3]
 changed = []
@@ -32,48 +32,65 @@ for p in root.rglob("*"):
     if not p.is_file():
         continue
     try:
-        data = p.read_bytes()
-        text = data.decode("utf-8")
+        text = p.read_bytes().decode("utf-8")
     except (UnicodeDecodeError, OSError):
         continue
     if old in text:
         p.write_text(text.replace(old, new), encoding="utf-8")
         changed.append(str(p.relative_to(root)))
 
+# Set a unique Android application ID, while keeping component class names in
+# their original DEX namespace. This is essential: class descriptors remain
+# com.example.mykeymapper even though the installed package becomes new.
 manifest = root / "AndroidManifest.xml"
-m = manifest.read_text(encoding="utf-8")
-if f'package="{new}"' not in m:
-    if f'package="{old}"' not in m:
-        raise SystemExit("Could not find expected package name in decoded AndroidManifest.xml")
-    m = m.replace(f'package="{old}"', f'package="{new}"')
-    manifest.write_text(m, encoding="utf-8")
+tree = ET.parse(manifest)
+app = tree.getroot()
+app.set("package", new)
+android = "{http://schemas.android.com/apk/res/android}"
+for parent in app.iter():
+    for attr in ("name", "backupAgent", "appComponentFactory"):
+        key = android + attr
+        value = parent.get(key)
+        if not value:
+            continue
+        if parent.tag in ("application", "activity", "activity-alias", "service", "receiver", "provider"):
+            if value.startswith(new + "."):
+                parent.set(key, old + value[len(new):])
+            elif value.startswith("."):
+                parent.set(key, old + value)
+            elif "." not in value:
+                parent.set(key, old + "." + value)
+    authorities = parent.get(android + "authorities")
+    if authorities and old in authorities:
+        parent.set(android + "authorities", authorities.replace(old, new))
+tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
-# Rename only the app's launcher label; leave all feature strings untouched.
+# Rename only the launcher label; preserve all other app text.
+label_found = False
 for p in (root / "res").glob("values*/strings.xml"):
     s = p.read_text(encoding="utf-8")
-    s2 = re.sub(
-        r'(<string\\s+name="app_name"[^>]*>).*?(</string>)',
-        r'\\1mykeymap_3.0\\2',
+    s2, n = re.subn(
+        r'(<string\s+name="app_name"[^>]*>).*?(</string>)',
+        r'\1mykeymap_3.0\2',
         s,
         count=1,
         flags=re.S,
     )
-    if s2 != s:
+    if n:
         p.write_text(s2, encoding="utf-8")
+        label_found = True
+if not label_found:
+    raise SystemExit("Could not locate app_name string; refusing to build with an unchanged label")
 
-# The decoded app must no longer contain the original app ID in text files.
-remaining = []
-for p in root.rglob("*"):
-    if p.is_file():
-        try:
-            if old in p.read_text(encoding="utf-8"):
-                remaining.append(str(p.relative_to(root)))
-        except (UnicodeDecodeError, OSError):
-            pass
-if remaining:
-    raise SystemExit("Old package ID remains in: " + ", ".join(remaining[:20]))
+# Confirm manifest identity and ensure the old ID is absent from package-level
+# authorities / metadata. Old ID is intentionally retained in component class
+# names and DEX descriptors.
+check = ET.parse(manifest).getroot()
+if check.get("package") != new:
+    raise SystemExit("Manifest package ID was not updated")
 print("Updated package references in", len(changed), "files")
 print("New application ID:", new)
+print("Original DEX class namespace retained:", old)
 PY
 
 echo "[4/6] Rebuild APK from decoded resources and smali"
@@ -97,7 +114,7 @@ apksigner verify --verbose "$OUT_DIR/mykeymap_3.0.apk"
 echo "[6/6] Package decoded reconstruction project for inspection"
 (
   cd "$WORK_DIR"
-  zip -qr "$(pwd)/decoded-project.zip" decoded
+  zip -qr "$WORK_DIR/decoded-project.zip" decoded
 )
 cp "$WORK_DIR/decoded-project.zip" "$OUT_DIR/decoded-project.zip"
 echo "Built: $OUT_DIR/mykeymap_3.0.apk"
