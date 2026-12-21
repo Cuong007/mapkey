@@ -119,7 +119,8 @@ needle='''    invoke-virtual {v3, v4, v2}, Lcom/example/mykeymapper/KeyMappingRe
     .line 186'''
 replacement='''    invoke-virtual {v3, v4, v2}, Lcom/example/mykeymapper/KeyMappingRepository;->addOrUpdateKey(Landroid/content/Context;Lcom/example/mykeymapper/KeyMapItem;)V
 
-    invoke-static {v0, p3}, Lcom/example/mykeymapper/AutoClickHelper;->onKeyCaptured(Landroid/content/Context;I)V
+    move/from16 v1, p3
+    invoke-static {v0, v1}, Lcom/example/mykeymapper/AutoClickHelper;->onKeyCaptured(Landroid/content/Context;I)V
 
     .line 186'''
 if ms.count(needle)!=1: raise SystemExit(f'capture hook anchor count={ms.count(needle)}')
