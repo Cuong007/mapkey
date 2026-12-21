@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class AutoClickHelper {
     private static final String PREFS = "key_mapper_prefs";
     private static final String PENDING = "auto_click_pending_interval";
-    private static final Map<Integer, Runner> RUNNERS = new ConcurrentHashMap<>();
+    // A physical key is identified by both its key code and input device.
+    private static final Map<String, Runner> RUNNERS = new ConcurrentHashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static InputManager inputManager;
     private static InputManager.InputDeviceListener deviceListener;
@@ -39,6 +40,10 @@ public final class AutoClickHelper {
 
     private static String intervalKey(Context context, int keyCode) {
         return "auto_click_interval_" + profile(context) + "_" + keyCode;
+    }
+
+    private static String runnerKey(int keyCode, int deviceId) {
+        return deviceId + ":" + keyCode;
     }
 
     public static void addButton(final Activity activity, LinearLayout layout) {
@@ -91,6 +96,7 @@ public final class AutoClickHelper {
     }
 
     // Called by the existing key-capture flow after it has saved the new mapping.
+    // Capturing a normal key intentionally clears any stale auto-click setting.
     public static void onKeyCaptured(Context context, int keyCode) {
         android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String key = intervalKey(context, keyCode);
@@ -101,32 +107,44 @@ public final class AutoClickHelper {
     }
 
     public static boolean handleKeyEvent(Context context, KeyEvent event, View marker) {
-        int keyCode = event.getKeyCode();
-        // Always stop an already-running repeater on key-up, even if the overlay
-        // marker disappeared or the active profile changed while the key was held.
-        if (event.getAction() == KeyEvent.ACTION_UP && RUNNERS.containsKey(keyCode)) {
-            stop(keyCode);
+        final int keyCode = event.getKeyCode();
+        final int deviceId = event.getDeviceId();
+        final String id = runnerKey(keyCode, deviceId);
+
+        // Only consume the matching key-up that terminates a runner. This avoids
+        // swallowing ordinary typing when an old preference is left behind.
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            Runner running = RUNNERS.get(id);
+            if (running == null) return false;
+            stop(id);
             return true;
         }
+
+        // Ignore ACTION_MULTIPLE and any non-down events. In particular, do not
+        // blanket-consume a key just because an interval preference exists.
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+
+        Runner running = RUNNERS.get(id);
+        if (running != null) return true; // consume hardware key-repeat while held
+
         int interval = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(intervalKey(context, keyCode), 0);
-        if (interval <= 0) return false;
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (event.getRepeatCount() == 0 && marker != null)
-                start((AccessibilityService) context, keyCode, interval, marker, event.getDeviceId());
-            return true;
-        }
-        if (event.getAction() == KeyEvent.ACTION_UP) {
-            stop(keyCode);
-            return true;
-        }
-        return true;
+
+        // A stale Auto Click preference must never disable a key whose mapping /
+        // overlay marker has been removed. Let Android deliver that key normally.
+        if (interval <= 0 || marker == null || marker.getWidth() <= 0 || marker.getHeight() <= 0)
+            return false;
+
+        if (event.getRepeatCount() != 0) return false;
+        start((AccessibilityService) context, keyCode, interval, marker, deviceId);
+        return RUNNERS.containsKey(id);
     }
 
     private static void start(AccessibilityService service, int keyCode, int interval, View marker, int deviceId) {
-        stop(keyCode);
-        Runner runner = new Runner(service, keyCode, interval, marker, deviceId);
-        RUNNERS.put(keyCode, runner);
+        String id = runnerKey(keyCode, deviceId);
+        stop(id);
+        Runner runner = new Runner(service, id, keyCode, interval, marker, deviceId);
+        RUNNERS.put(id, runner);
         registerDeviceListener(service);
         runner.run();
     }
@@ -139,7 +157,7 @@ public final class AutoClickHelper {
             @Override public void onInputDeviceAdded(int id) {}
             @Override public void onInputDeviceChanged(int id) {}
             @Override public void onInputDeviceRemoved(int id) {
-                for (Map.Entry<Integer, Runner> entry : RUNNERS.entrySet()) {
+                for (Map.Entry<String, Runner> entry : RUNNERS.entrySet()) {
                     if (entry.getValue().deviceId == id) stop(entry.getKey());
                 }
             }
@@ -154,25 +172,27 @@ public final class AutoClickHelper {
         deviceListener = null;
     }
 
-    private static void stop(int keyCode) {
-        Runner runner = RUNNERS.remove(keyCode);
+    private static void stop(String id) {
+        Runner runner = RUNNERS.remove(id);
         if (runner != null) MAIN.removeCallbacks(runner);
         unregisterDeviceListenerIfIdle();
     }
 
     public static void stopAll() {
-        for (Integer key : RUNNERS.keySet()) stop(key);
+        for (String id : RUNNERS.keySet()) stop(id);
     }
 
     private static final class Runner implements Runnable {
         final AccessibilityService service;
+        final String id;
         final int keyCode;
         final int interval;
         final View marker;
         final int deviceId;
 
-        Runner(AccessibilityService service, int keyCode, int interval, View marker, int deviceId) {
+        Runner(AccessibilityService service, String id, int keyCode, int interval, View marker, int deviceId) {
             this.service = service;
+            this.id = id;
             this.keyCode = keyCode;
             this.interval = interval;
             this.marker = marker;
@@ -180,8 +200,12 @@ public final class AutoClickHelper {
         }
 
         @Override public void run() {
-            if (RUNNERS.get(keyCode) != this) return;
+            if (RUNNERS.get(id) != this) return;
             try {
+                if (marker == null || marker.getWidth() <= 0 || marker.getHeight() <= 0) {
+                    stop(id);
+                    return;
+                }
                 int[] location = new int[2];
                 marker.getLocationOnScreen(location);
                 float x = location[0] + marker.getWidth() / 2f;
@@ -192,8 +216,11 @@ public final class AutoClickHelper {
                 GestureDescription gesture = new GestureDescription.Builder()
                         .addStroke(new GestureDescription.StrokeDescription(path, 0L, duration)).build();
                 service.dispatchGesture(gesture, null, null);
-            } catch (Exception ignored) {}
-            if (RUNNERS.get(keyCode) == this) MAIN.postDelayed(this, interval);
+            } catch (Exception ignored) {
+                stop(id);
+                return;
+            }
+            if (RUNNERS.get(id) == this) MAIN.postDelayed(this, interval);
         }
     }
 }
