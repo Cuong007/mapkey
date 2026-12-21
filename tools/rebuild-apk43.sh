@@ -193,10 +193,7 @@ apksigner sign \
   "$WORK_DIR/mykeymap-aligned.apk"
 apksigner verify --verbose "$OUT_DIR/mykeymap_3.0.apk"
 
-echo "[8/8] Package decoded reconstruction project for inspection"
-(
-  cd "$WORK_DIR"
-  zip -qr "$WORK_DIR/decoded-project.zip" decoded
-)
-cp "$WORK_DIR/decoded-project.zip" "$OUT_DIR/decoded-project.zip"
+echo "[8/8] Remove temporary decoded sources; publish APK only"
+rm -rf "$DECODED" "$WORK_DIR/helper-classes" "$WORK_DIR/helper-dex"
+rm -f "$WORK_DIR/decoded-project.zip" "$OUT_DIR/decoded-project.zip"
 echo "Built: $OUT_DIR/mykeymap_3.0.apk"
