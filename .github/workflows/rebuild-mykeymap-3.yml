@@ -5,9 +5,11 @@ on:
   push:
     branches:
       - mykeymap-3.0-from-apk43
+      - mykeymap-3.0-autoclick
     paths:
       - ".github/workflows/rebuild-mykeymap-3.yml"
       - "tools/rebuild-apk43.sh"
+      - "tools/AutoClickHelper.java"
 
 permissions:
   contents: read
