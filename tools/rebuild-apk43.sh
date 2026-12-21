@@ -95,10 +95,85 @@ print("New application ID:", new)
 print("Original DEX class namespace retained:", old)
 PY
 
-echo "[4/6] Rebuild APK from decoded resources and smali"
-java -jar "$APKTOOL_JAR" b "$DECODED" --use-aapt2 -o "$WORK_DIR/mykeymap-unsigned.apk"
+echo "[4/8] Patch the existing APK 43 UI and key event flow for auto-click"
+python3 - "$DECODED" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+main=root/'smali_classes3/com/example/mykeymapper/MainActivity.smali'
+service=root/'smali_classes3/com/example/mykeymapper/KeyMapperService.smali'
+ms=main.read_text()
+ss=service.read_text()
+needle='''    invoke-virtual {v1, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
 
-echo "[5/6] Align and sign with a new debug key"
+    move-object v4, v7'''
+replacement='''    invoke-virtual {v1, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    invoke-static {p0, v1}, Lcom/example/mykeymapper/AutoClickHelper;->addButton(Landroid/app/Activity;Landroid/widget/LinearLayout;)V
+
+    move-object v4, v7'''
+if ms.count(needle)!=1: raise SystemExit(f'MainActivity insertion anchor count={ms.count(needle)}')
+ms=ms.replace(needle,replacement,1)
+needle='''    invoke-virtual {v3, v4, v2}, Lcom/example/mykeymapper/KeyMappingRepository;->addOrUpdateKey(Landroid/content/Context;Lcom/example/mykeymapper/KeyMapItem;)V
+
+    .line 186'''
+replacement='''    invoke-virtual {v3, v4, v2}, Lcom/example/mykeymapper/KeyMappingRepository;->addOrUpdateKey(Landroid/content/Context;Lcom/example/mykeymapper/KeyMapItem;)V
+
+    invoke-static {v0, p3}, Lcom/example/mykeymapper/AutoClickHelper;->onKeyCaptured(Landroid/content/Context;I)V
+
+    .line 186'''
+if ms.count(needle)!=1: raise SystemExit(f'capture hook anchor count={ms.count(needle)}')
+ms=ms.replace(needle,replacement,1)
+needle='''    .local v0, "button":Landroid/widget/TextView;
+    :cond_0
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I'''
+replacement='''    .local v0, "button":Landroid/widget/TextView;
+    :cond_0
+    invoke-static {p0, p1, v0}, Lcom/example/mykeymapper/AutoClickHelper;->handleKeyEvent(Landroid/content/Context;Landroid/view/KeyEvent;Landroid/view/View;)Z
+    move-result v2
+    if-eqz v2, :auto_click_not_handled
+    const/4 v2, 0x1
+    return v2
+    :auto_click_not_handled
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I'''
+if ss.count(needle)!=1: raise SystemExit(f'onKeyEvent anchor count={ss.count(needle)}')
+ss=ss.replace(needle,replacement,1)
+needle='''    invoke-super {p0}, Landroid/accessibilityservice/AccessibilityService;->onDestroy()V'''
+replacement='''    invoke-static {}, Lcom/example/mykeymapper/AutoClickHelper;->stopAll()V
+
+    invoke-super {p0}, Landroid/accessibilityservice/AccessibilityService;->onDestroy()V'''
+if ss.count(needle)!=1: raise SystemExit(f'onDestroy anchor count={ss.count(needle)}')
+ss=ss.replace(needle,replacement,1)
+needle='''.method public onInterrupt()V
+    .locals 0
+
+    .line 376
+    return-void'''
+replacement='''.method public onInterrupt()V
+    .locals 0
+
+    .line 376
+    invoke-static {}, Lcom/example/mykeymapper/AutoClickHelper;->stopAll()V
+    return-void'''
+if ss.count(needle)!=1: raise SystemExit(f'onInterrupt anchor count={ss.count(needle)}')
+ss=ss.replace(needle,replacement,1)
+main.write_text(ms)
+service.write_text(ss)
+print('Patched MainActivity and KeyMapperService smali')
+PY
+
+echo "[5/8] Compile the auto-click helper into an additional DEX"
+ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+mkdir -p "$WORK_DIR/helper-classes" "$WORK_DIR/helper-dex"
+javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$WORK_DIR/helper-classes" tools/AutoClickHelper.java
+d8 --lib "$ANDROID_JAR" --min-api 26 --output "$WORK_DIR/helper-dex" $(find "$WORK_DIR/helper-classes" -name '*.class')
+
+echo "[6/8] Rebuild decoded APK resources and original DEX"
+java -jar "$APKTOOL_JAR" b "$DECODED" --use-aapt2 -o "$WORK_DIR/mykeymap-unsigned.apk"
+cp "$WORK_DIR/helper-dex/classes.dex" "$WORK_DIR/classes4.dex"
+(cd "$WORK_DIR" && zip -q "$WORK_DIR/mykeymap-unsigned.apk" classes4.dex)
+
+echo "[7/8] Align and sign with a new debug key"
 keytool -genkeypair -v \
   -keystore "$WORK_DIR/mykeymap3-debug.keystore" \
   -storepass android -keypass android \
@@ -113,7 +188,7 @@ apksigner sign \
   "$WORK_DIR/mykeymap-aligned.apk"
 apksigner verify --verbose "$OUT_DIR/mykeymap_3.0.apk"
 
-echo "[6/6] Package decoded reconstruction project for inspection"
+echo "[8/8] Package decoded reconstruction project for inspection"
 (
   cd "$WORK_DIR"
   zip -qr "$WORK_DIR/decoded-project.zip" decoded
