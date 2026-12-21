@@ -101,13 +101,18 @@ public final class AutoClickHelper {
     }
 
     public static boolean handleKeyEvent(Context context, KeyEvent event, View marker) {
-        if (marker == null) return false;
         int keyCode = event.getKeyCode();
+        // Always stop an already-running repeater on key-up, even if the overlay
+        // marker disappeared or the active profile changed while the key was held.
+        if (event.getAction() == KeyEvent.ACTION_UP && RUNNERS.containsKey(keyCode)) {
+            stop(keyCode);
+            return true;
+        }
         int interval = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getInt(intervalKey(context, keyCode), 0);
         if (interval <= 0) return false;
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (event.getRepeatCount() == 0)
+            if (event.getRepeatCount() == 0 && marker != null)
                 start((AccessibilityService) context, keyCode, interval, marker, event.getDeviceId());
             return true;
         }
