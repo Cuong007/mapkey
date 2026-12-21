@@ -11,7 +11,7 @@ DECODED="$WORK_DIR/decoded"
 mkdir -p "$WORK_DIR" "$OUT_DIR"
 rm -rf "$DECODED"
 
-echo "[1/6] Verify source APK (APK 43 SHA-256 pinned)"
+echo "[1/8] Verify source APK (APK 43 SHA-256 pinned)"
 ACTUAL_SHA="$(sha256sum "$APK_PATH" | awk '{print $1}')"
 EXPECTED_SHA="895f54f06d903a44fd23c5ad5b3b086398100040bb2aeda0dfc16c8c20cc3c05"
 if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
@@ -19,10 +19,10 @@ if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
   exit 1
 fi
 
-echo "[2/6] Decode APK 43"
+echo "[2/8] Decode APK 43"
 java -jar "$APKTOOL_JAR" d -f "$APK_PATH" -o "$DECODED"
 
-echo "[3/6] Change application ID and visible app name"
+echo "[3/8] Change application ID and visible app name"
 python3 - "$DECODED" "$OLD_ID" "$NEW_ID" <<'PY'
 import pathlib, re, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
@@ -47,7 +47,7 @@ tree = ET.parse(manifest)
 app = tree.getroot()
 app.set("package", new)
 android = "{http://schemas.android.com/apk/res/android}"
-app.set(android + "versionCode", "300")
+app.set(android + "versionCode", "301")
 app.set(android + "versionName", "3.0")
 for parent in app.iter():
     for attr in ("name", "backupAgent", "appComponentFactory"):
@@ -124,18 +124,22 @@ replacement='''    invoke-virtual {v3, v4, v2}, Lcom/example/mykeymapper/KeyMapp
     .line 186'''
 if ms.count(needle)!=1: raise SystemExit(f'capture hook anchor count={ms.count(needle)}')
 ms=ms.replace(needle,replacement,1)
-needle='''    .local v0, "button":Landroid/widget/TextView;
-    :cond_0
-    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I'''
-replacement='''    .local v0, "button":Landroid/widget/TextView;
-    :cond_0
+needle='''    check-cast v0, Landroid/widget/TextView;
+
+    const/4 v1, 0x0
+
+    if-nez v0, :cond_0'''
+replacement='''    check-cast v0, Landroid/widget/TextView;
+
     invoke-static {p0, p1, v0}, Lcom/example/mykeymapper/AutoClickHelper;->handleKeyEvent(Landroid/content/Context;Landroid/view/KeyEvent;Landroid/view/View;)Z
     move-result v2
     if-eqz v2, :auto_click_not_handled
     const/4 v2, 0x1
     return v2
     :auto_click_not_handled
-    invoke-virtual {p1}, Landroid/view/KeyEvent;->getAction()I'''
+    const/4 v1, 0x0
+
+    if-nez v0, :cond_0'''
 if ss.count(needle)!=1: raise SystemExit(f'onKeyEvent anchor count={ss.count(needle)}')
 ss=ss.replace(needle,replacement,1)
 needle='''    invoke-super {p0}, Landroid/accessibilityservice/AccessibilityService;->onDestroy()V'''
