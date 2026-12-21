@@ -60,7 +60,7 @@ jobs:
         run: |
           apksigner verify --verbose output/mykeymap_3.0.apk
           BADGING="$(aapt dump badging output/mykeymap_3.0.apk)"
-          echo "$BADGING" | grep -F "package: name='com.cuong007.mykeymap3' versionCode='300' versionName='3.0'"
+          echo "$BADGING" | grep -F "package: name='com.cuong007.mykeymap3' versionCode='301' versionName='3.0'"
           echo "$BADGING" | grep -F "application-label:'mykeymap_3.0'"
 
       - name: Upload APK and decoded project
