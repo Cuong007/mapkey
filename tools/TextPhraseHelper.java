@@ -97,19 +97,23 @@ public final class TextPhraseHelper {
         prefs.edit().putString(phraseKey(context, keyCode), pending).remove(PENDING).apply();
     }
 
-    // Some Android apps expose the focused editor in the accessibility tree
-    // but do not return it through findFocus(FOCUS_INPUT). Search the visible
-    // active window as a fallback, and only accept a node that is both focused
-    // and editable so text is never inserted into an unrelated field.
-    private static AccessibilityNodeInfo findFocusedEditable(AccessibilityNodeInfo node, int depth) {
+    // Search the active accessibility tree. Android/WebView editors do not
+    // consistently report input focus through findFocus(FOCUS_INPUT), and some
+    // expose accessibility focus instead. Prefer focused editable nodes; if the
+    // app exposes neither focus flag, use the only available visible editor.
+    private static AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node, int depth,
+                                                        boolean requireFocus) {
         if (node == null || depth > 40) return null;
-        if (node.isEditable() && node.isEnabled() && node.isFocused()) return node;
+        if (node.isEditable() && node.isEnabled() && node.isVisibleToUser()
+                && (!requireFocus || node.isFocused() || node.isAccessibilityFocused())) {
+            return AccessibilityNodeInfo.obtain(node);
+        }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
-            AccessibilityNodeInfo found = findFocusedEditable(child, depth + 1);
-            if (found != null) return found;
+            AccessibilityNodeInfo found = findEditable(child, depth + 1, requireFocus);
             child.recycle();
+            if (found != null) return found;
         }
         return null;
     }
@@ -140,7 +144,8 @@ public final class TextPhraseHelper {
             target.recycle();
             target = null;
         }
-        if (target == null) target = findFocusedEditable(root, 0);
+        if (target == null) target = findEditable(root, 0, true);
+        if (target == null) target = findEditable(root, 0, false);
 
         // Some WebView/Chrome editors expose the editable node but reject
         // ACTION_SET_TEXT. Try replacing the selected text first, then paste.
