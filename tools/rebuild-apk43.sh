@@ -5,7 +5,7 @@ set -euo pipefail
 : "${APKTOOL_JAR:?APKTOOL_JAR is required}"
 OUT_DIR="${OUT_DIR:-output}"
 OLD_ID="com.example.mykeymapper"
-NEW_ID="com.cuong007.mykeymap3"
+NEW_ID="com.cuong007.mykeymap4"
 WORK_DIR="$(pwd)/work-apk43"
 DECODED="$WORK_DIR/decoded"
 mkdir -p "$WORK_DIR" "$OUT_DIR"
@@ -47,8 +47,8 @@ tree = ET.parse(manifest)
 app = tree.getroot()
 app.set("package", new)
 android = "{http://schemas.android.com/apk/res/android}"
-app.set(android + "versionCode", "301")
-app.set(android + "versionName", "3.0")
+app.set(android + "versionCode", "400")
+app.set(android + "versionName", "4.0")
 for parent in app.iter():
     for attr in ("name", "backupAgent", "appComponentFactory"):
         key = android + attr
@@ -73,7 +73,7 @@ for p in (root / "res").glob("values*/strings.xml"):
     s = p.read_text(encoding="utf-8")
     s2, n = re.subn(
         r'(<string\s+name="app_name"[^>]*>).*?(</string>)',
-        r'\1mykeymap_3.0\2',
+        r'\1mykeymap_4.0\2',
         s,
         count=1,
         flags=re.S,
@@ -110,6 +110,7 @@ needle='''    invoke-virtual {v1, v4}, Landroid/widget/LinearLayout;->addView(La
 replacement='''    invoke-virtual {v1, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
 
     invoke-static {p0, v1}, Lcom/example/mykeymapper/AutoClickHelper;->addButton(Landroid/app/Activity;Landroid/widget/LinearLayout;)V
+    invoke-static {p0, v1}, Lcom/example/mykeymapper/TextPhraseHelper;->addButton(Landroid/app/Activity;Landroid/widget/LinearLayout;)V
 
     move-object v4, v7'''
 if ms.count(needle)!=1: raise SystemExit(f'MainActivity insertion anchor count={ms.count(needle)}')
@@ -121,6 +122,7 @@ replacement='''    invoke-virtual {v3, v4, v2}, Lcom/example/mykeymapper/KeyMapp
 
     move/from16 v1, p3
     invoke-static {v0, v1}, Lcom/example/mykeymapper/AutoClickHelper;->onKeyCaptured(Landroid/content/Context;I)V
+    invoke-static {v0, v1}, Lcom/example/mykeymapper/TextPhraseHelper;->onKeyCaptured(Landroid/content/Context;I)V
 
     .line 186'''
 if ms.count(needle)!=1: raise SystemExit(f'capture hook anchor count={ms.count(needle)}')
@@ -131,6 +133,13 @@ needle='''    check-cast v0, Landroid/widget/TextView;
 
     if-nez v0, :cond_0'''
 replacement='''    check-cast v0, Landroid/widget/TextView;
+
+    invoke-static {p0, p1}, Lcom/example/mykeymapper/TextPhraseHelper;->handleKeyEvent(Landroid/content/Context;Landroid/view/KeyEvent;)Z
+    move-result v2
+    if-eqz v2, :text_phrase_not_handled
+    const/4 v2, 0x1
+    return v2
+    :text_phrase_not_handled
 
     invoke-static {p0, p1, v0}, Lcom/example/mykeymapper/AutoClickHelper;->handleKeyEvent(Landroid/content/Context;Landroid/view/KeyEvent;Landroid/view/View;)Z
     move-result v2
@@ -145,6 +154,7 @@ if ss.count(needle)!=1: raise SystemExit(f'onKeyEvent anchor count={ss.count(nee
 ss=ss.replace(needle,replacement,1)
 needle='''    invoke-super {p0}, Landroid/accessibilityservice/AccessibilityService;->onDestroy()V'''
 replacement='''    invoke-static {}, Lcom/example/mykeymapper/AutoClickHelper;->stopAll()V
+    invoke-static {}, Lcom/example/mykeymapper/TextPhraseHelper;->stopAll()V
 
     invoke-super {p0}, Landroid/accessibilityservice/AccessibilityService;->onDestroy()V'''
 if ss.count(needle)!=1: raise SystemExit(f'onDestroy anchor count={ss.count(needle)}')
@@ -159,6 +169,7 @@ replacement='''.method public onInterrupt()V
 
     .line 376
     invoke-static {}, Lcom/example/mykeymapper/AutoClickHelper;->stopAll()V
+    invoke-static {}, Lcom/example/mykeymapper/TextPhraseHelper;->stopAll()V
     return-void'''
 if ss.count(needle)!=1: raise SystemExit(f'onInterrupt anchor count={ss.count(needle)}')
 ss=ss.replace(needle,replacement,1)
@@ -170,7 +181,7 @@ PY
 echo "[5/8] Compile the auto-click helper into an additional DEX"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 mkdir -p "$WORK_DIR/helper-classes" "$WORK_DIR/helper-dex"
-javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$WORK_DIR/helper-classes" tools/AutoClickHelper.java
+javac -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$WORK_DIR/helper-classes" tools/AutoClickHelper.java tools/TextPhraseHelper.java
 d8 --lib "$ANDROID_JAR" --min-api 26 --output "$WORK_DIR/helper-dex" $(find "$WORK_DIR/helper-classes" -name '*.class')
 
 echo "[6/8] Rebuild decoded APK resources and original DEX"
@@ -180,16 +191,16 @@ cp "$WORK_DIR/helper-dex/classes.dex" "$WORK_DIR/classes4.dex"
 
 echo "[7/8] Align and sign with a new debug key"
 keytool -genkeypair -v \
-  -keystore "$WORK_DIR/mykeymap3-debug.keystore" \
+  -keystore "$WORK_DIR/mykeymap4-debug.keystore" \
   -storepass android -keypass android \
-  -alias mykeymap3 -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=MyKeyMap 3.0, OU=Build, O=MyKeyMap, L=NA, S=NA, C=VN"
+  -alias mykeymap4 -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=MyKeyMap 4.0, OU=Build, O=MyKeyMap, L=NA, S=NA, C=VN"
 zipalign -f -p 4 "$WORK_DIR/mykeymap-unsigned.apk" "$WORK_DIR/mykeymap-aligned.apk"
 apksigner sign \
   --ks "$WORK_DIR/mykeymap3-debug.keystore" \
   --ks-key-alias mykeymap3 \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT_DIR/mykeymap_3.0.apk" \
+  --out "$OUT_DIR/mykeymap_4.0.apk" \
   "$WORK_DIR/mykeymap-aligned.apk"
 apksigner verify --verbose "$OUT_DIR/mykeymap_3.0.apk"
 
