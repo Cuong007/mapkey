@@ -97,6 +97,23 @@ public final class TextPhraseHelper {
         prefs.edit().putString(phraseKey(context, keyCode), pending).remove(PENDING).apply();
     }
 
+    // Some Android apps expose the focused editor in the accessibility tree
+    // but do not return it through findFocus(FOCUS_INPUT). Search the visible
+    // active window as a fallback, and only accept a node that is both focused
+    // and editable so text is never inserted into an unrelated field.
+    private static AccessibilityNodeInfo findFocusedEditable(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 40) return null;
+        if (node.isEditable() && node.isEnabled() && node.isFocused()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            AccessibilityNodeInfo found = findFocusedEditable(child, depth + 1);
+            if (found != null) return found;
+            child.recycle();
+        }
+        return null;
+    }
+
     public static boolean handleKeyEvent(Context context, KeyEvent event) {
         String id = eventKey(event);
         if (event.getAction() == KeyEvent.ACTION_UP) {
@@ -113,7 +130,15 @@ public final class TextPhraseHelper {
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
         if (root == null) return false;
         AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (target == null || !target.isEditable() || !target.isEnabled()) return false;
+        if (target != null && (!target.isEditable() || !target.isEnabled())) {
+            target.recycle();
+            target = null;
+        }
+        if (target == null) target = findFocusedEditable(root, 0);
+        if (target == null) {
+            root.recycle();
+            return false;
+        }
 
         CharSequence oldSequence = target.getText();
         String oldText = oldSequence == null ? "" : oldSequence.toString();
