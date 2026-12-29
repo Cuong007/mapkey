@@ -124,50 +124,64 @@ public final class TextPhraseHelper {
         if (CONSUMED.containsKey(id)) return true;
         String phrase = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(phraseKey(context, event.getKeyCode()), null);
-        if (phrase == null || event.getRepeatCount() != 0) return false;
+        if (phrase == null) return false;
+        if (event.getRepeatCount() != 0) return true;
+
+        // A phrase mapping takes precedence over the ordinary click mapping for
+        // the same physical key. Consume it even if the current app refuses text
+        // insertion, so it can never fall through and trigger an unrelated click.
+        CONSUMED.put(id, Boolean.TRUE);
 
         AccessibilityService service = (AccessibilityService) context;
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (root == null) return false;
+        if (root == null) return true;
         AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (target != null && (!target.isEditable() || !target.isEnabled())) {
             target.recycle();
             target = null;
         }
         if (target == null) target = findFocusedEditable(root, 0);
-        if (target == null) {
-            root.recycle();
-            return false;
-        }
 
-        CharSequence oldSequence = target.getText();
-        String oldText = oldSequence == null ? "" : oldSequence.toString();
-        int start = target.getTextSelectionStart();
-        int end = target.getTextSelectionEnd();
-        if (start < 0 || end < 0) {
-            start = oldText.length();
-            end = start;
-        }
-        start = Math.max(0, Math.min(start, oldText.length()));
-        end = Math.max(0, Math.min(end, oldText.length()));
-        int left = Math.min(start, end);
-        int right = Math.max(start, end);
-        String combined = oldText.substring(0, left) + phrase + oldText.substring(right);
+        // Some WebView/Chrome editors expose the editable node but reject
+        // ACTION_SET_TEXT. Try replacing the selected text first, then paste.
+        if (target != null) {
+            CharSequence oldSequence = target.getText();
+            String oldText = oldSequence == null ? "" : oldSequence.toString();
+            int start = target.getTextSelectionStart();
+            int end = target.getTextSelectionEnd();
+            if (start < 0 || end < 0) {
+                start = oldText.length();
+                end = start;
+            }
+            start = Math.max(0, Math.min(start, oldText.length()));
+            end = Math.max(0, Math.min(end, oldText.length()));
+            int left = Math.min(start, end);
+            int right = Math.max(start, end);
+            String combined = oldText.substring(0, left) + phrase + oldText.substring(right);
 
-        Bundle args = new Bundle();
-        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined);
-        boolean changed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-        if (changed) {
-            int cursor = left + phrase.length();
-            Bundle selection = new Bundle();
-            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor);
-            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor);
-            target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
-            CONSUMED.put(id, Boolean.TRUE);
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined);
+            boolean changed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            if (changed) {
+                int cursor = left + phrase.length();
+                Bundle selection = new Bundle();
+                selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor);
+                selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor);
+                target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
+            } else {
+                try {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MyKeyMap", phrase));
+                        target.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+                    }
+                } catch (Exception ignored) {}
+            }
+            target.recycle();
         }
-        target.recycle();
         root.recycle();
-        return changed;
+        return true;
     }
 
     public static void stopAll() {
