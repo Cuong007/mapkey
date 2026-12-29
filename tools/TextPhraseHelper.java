@@ -1,0 +1,151 @@
+package com.example.mykeymapper;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class TextPhraseHelper {
+    private static final String PREFS = "key_mapper_prefs";
+    private static final String PENDING = "text_phrase_pending_value";
+    private static final Map<String, Boolean> CONSUMED = new ConcurrentHashMap<>();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private TextPhraseHelper() {}
+
+    private static String profile(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("active_profile", "Mặc định");
+    }
+
+    private static String phraseKey(Context c, int keyCode) {
+        return "text_phrase_" + profile(c) + "_" + keyCode;
+    }
+
+    private static String eventKey(KeyEvent e) {
+        return e.getDeviceId() + ":" + e.getKeyCode();
+    }
+
+    public static void addButton(final Activity activity, LinearLayout layout) {
+        Button button = new Button(activity);
+        button.setText("＋ THÊM PHÍM GÕ CỤM TỪ");
+        button.setAllCaps(false);
+        button.setTextColor(Color.WHITE);
+        button.setBackgroundColor(Color.rgb(46, 125, 50));
+        button.setOnClickListener(v -> showPhraseDialog(activity));
+        layout.addView(button);
+    }
+
+    private static void showPhraseDialog(final Activity activity) {
+        final EditText phrase = new EditText(activity);
+        phrase.setSingleLine(false);
+        phrase.setMinLines(2);
+        phrase.setMaxLines(5);
+        phrase.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        phrase.setHint("Ví dụ: hello world");
+        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(phrase, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(activity)
+                .setTitle("Cài đặt phím gõ cụm từ")
+                .setMessage("Nhập nội dung cần gõ, sau đó nhấn phím vật lý muốn gán.")
+                .setView(box)
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Tiếp tục chọn phím", (dialog, which) -> {
+                    String value = phrase.getText().toString();
+                    if (value.trim().isEmpty()) {
+                        Toast.makeText(activity, "Vui lòng nhập cụm từ", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .edit().putString(PENDING, value).apply();
+                    MAIN.postDelayed(() -> activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .edit().remove(PENDING).apply(), 120000L);
+                    try {
+                        Method method = activity.getClass().getDeclaredMethod("showCaptureKeyDialog");
+                        method.setAccessible(true);
+                        method.invoke(activity);
+                    } catch (Exception e) {
+                        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(PENDING).apply();
+                        Toast.makeText(activity, "Không mở được hộp thoại chọn phím", Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    public static void onKeyCaptured(Context context, int keyCode) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String pending = prefs.getString(PENDING, null);
+        if (pending == null) return;
+        prefs.edit().putString(phraseKey(context, keyCode), pending).remove(PENDING).apply();
+    }
+
+    public static boolean handleKeyEvent(Context context, KeyEvent event) {
+        String id = eventKey(event);
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            return CONSUMED.remove(id) != null;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+
+        if (CONSUMED.containsKey(id)) return true;
+        String phrase = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(phraseKey(context, event.getKeyCode()), null);
+        if (phrase == null || event.getRepeatCount() != 0) return false;
+
+        AccessibilityService service = (AccessibilityService) context;
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return false;
+        AccessibilityNodeInfo target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (target == null || !target.isEditable() || !target.isEnabled()) return false;
+
+        CharSequence oldSequence = target.getText();
+        String oldText = oldSequence == null ? "" : oldSequence.toString();
+        int start = target.getTextSelectionStart();
+        int end = target.getTextSelectionEnd();
+        if (start < 0 || end < 0) {
+            start = oldText.length();
+            end = start;
+        }
+        start = Math.max(0, Math.min(start, oldText.length()));
+        end = Math.max(0, Math.min(end, oldText.length()));
+        int left = Math.min(start, end);
+        int right = Math.max(start, end);
+        String combined = oldText.substring(0, left) + phrase + oldText.substring(right);
+
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined);
+        boolean changed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        if (changed) {
+            int cursor = left + phrase.length();
+            Bundle selection = new Bundle();
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor);
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor);
+            target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
+            CONSUMED.put(id, Boolean.TRUE);
+        }
+        target.recycle();
+        root.recycle();
+        return changed;
+    }
+
+    public static void stopAll() {
+        CONSUMED.clear();
+    }
+}
