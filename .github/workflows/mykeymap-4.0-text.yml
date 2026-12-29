@@ -1,0 +1,75 @@
+name: MyKeyMap 4.0 Text Phrase APK
+
+on:
+  push:
+    branches:
+      - mykeymap-4.0-text
+    paths:
+      - "tools/AutoClickHelper.java"
+      - "tools/TextPhraseHelper.java"
+      - "tools/rebuild-apk43.sh"
+      - ".github/workflows/mykeymap-4.0-text.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout MyKeyMap 4.0 branch
+        uses: actions/checkout@v4
+        with:
+          ref: mykeymap-4.0-text
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK build tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Install Android 35 build tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download pinned APK 43 and Apktool
+        run: |
+          curl -fL --retry 3 \
+            "https://github.com/Cuong007/mapkey/releases/download/mykeymapper-fix-43/app-debug.apk" \
+            -o "$RUNNER_TEMP/apk43.apk"
+          curl -fL --retry 3 \
+            "https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar" \
+            -o "$RUNNER_TEMP/apktool.jar"
+
+      - name: Rebuild independent MyKeyMap 4.0
+        run: |
+          APK_PATH="$RUNNER_TEMP/apk43.apk" \
+          APKTOOL_JAR="$RUNNER_TEMP/apktool.jar" \
+          OUT_DIR="$GITHUB_WORKSPACE/output" \
+          bash tools/rebuild-apk43.sh
+
+      - name: Upload APK artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mykeymap-4.0-text-apk
+          path: output/mykeymap_4.0.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub Release with APK only
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mykeymap-4.0-text-build-${{ github.run_number }}
+          name: MyKeyMap 4.0 Text Phrase (build ${{ github.run_number }})
+          body: |
+            MyKeyMap 4.0 cài độc lập, bổ sung gán phím vật lý để nhập cụm từ.
+            Chỉ đính kèm APK; mã giải mã tạm không được phát hành.
+          prerelease: true
+          files: output/mykeymap_4.0.apk
