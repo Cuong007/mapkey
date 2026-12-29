@@ -1,4 +1,5 @@
 name: MyKeyMap 4.0 Text Phrase APK (independent install)
+run-name: Build MyKeyMap 4.0 - ${{ github.sha }}
 
 on:
   push:
