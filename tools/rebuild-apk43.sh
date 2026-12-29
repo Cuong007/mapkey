@@ -93,6 +93,28 @@ if check.get("package") != new:
 print("Updated package references in", len(changed), "files")
 print("New application ID:", new)
 print("Original DEX class namespace retained:", old)
+
+# The phrase helper needs the accessibility window tree to locate the focused
+# editable field. APK 43's service config only requested key filtering and did
+# not enable window-content retrieval, which makes getRootInActiveWindow()
+# return null on devices where that capability is not declared.
+xml_ns = "{http://schemas.android.com/apk/res/android}"
+service_configs = []
+for p in (root / "res").rglob("*.xml"):
+    try:
+        data = p.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        continue
+    if "canRequestFilterKeyEvents" in data or "flagRequestFilterKeyEvents" in data:
+        tree_cfg = ET.parse(p)
+        cfg = tree_cfg.getroot()
+        cfg.set(xml_ns + "canRetrieveWindowContent", "true")
+        cfg.set(xml_ns + "accessibilityEventTypes", "typeAllMask")
+        tree_cfg.write(p, encoding="utf-8", xml_declaration=True)
+        service_configs.append(str(p.relative_to(root)))
+if not service_configs:
+    raise SystemExit("Could not find the APK accessibility-service configuration")
+print("Enabled accessibility window-content retrieval in:", service_configs)
 PY
 
 echo "[4/8] Patch the existing APK 43 UI and key event flow for auto-click"
