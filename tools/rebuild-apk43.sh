@@ -197,12 +197,12 @@ keytool -genkeypair -v \
   -dname "CN=MyKeyMap 4.0, OU=Build, O=MyKeyMap, L=NA, S=NA, C=VN"
 zipalign -f -p 4 "$WORK_DIR/mykeymap-unsigned.apk" "$WORK_DIR/mykeymap-aligned.apk"
 apksigner sign \
-  --ks "$WORK_DIR/mykeymap3-debug.keystore" \
-  --ks-key-alias mykeymap3 \
+  --ks "$WORK_DIR/mykeymap4-debug.keystore" \
+  --ks-key-alias mykeymap4 \
   --ks-pass pass:android --key-pass pass:android \
   --out "$OUT_DIR/mykeymap_4.0.apk" \
   "$WORK_DIR/mykeymap-aligned.apk"
-apksigner verify --verbose "$OUT_DIR/mykeymap_3.0.apk"
+apksigner verify --verbose "$OUT_DIR/mykeymap_4.0.apk"
 
 echo "[8/8] Remove temporary decoded sources; publish APK only"
 rm -rf "$DECODED" "$WORK_DIR/helper-classes" "$WORK_DIR/helper-dex"
